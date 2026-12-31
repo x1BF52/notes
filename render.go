@@ -1,0 +1,294 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"html"
+	"html/template"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
+)
+
+type TOCItem struct {
+	Level int
+	ID    string
+	Text  string
+}
+
+type Renderer struct {
+	md goldmark.Markdown
+}
+
+func newRenderer() *Renderer {
+	// Intentionally omit gmhtml.WithUnsafe() so raw HTML in Markdown (including AI-generated
+	// content) is never rendered directly, preventing XSS.
+	md := goldmark.New(
+		goldmark.WithExtensions(
+			extension.GFM,
+		),
+		goldmark.WithParserOptions(
+			parser.WithAutoHeadingID(),
+		),
+		goldmark.WithRendererOptions(
+			gmhtml.WithHardWraps(),
+		),
+	)
+	return &Renderer{md: md}
+}
+
+type unicodeIDs struct {
+	used map[string]int
+}
+
+func newUnicodeIDs() *unicodeIDs {
+	reserved := []string{
+		"header", "body", "footer", "main", "secondary", "logo", "nav",
+		"mobile-toc", "desktop-toc", "mobile-drawer", "post-form", "content",
+	}
+	used := make(map[string]int, len(reserved))
+	for _, id := range reserved {
+		used[id] = 1
+	}
+	return &unicodeIDs{used: used}
+}
+
+func (u *unicodeIDs) Generate(value []byte, kind ast.NodeKind) []byte {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.TrimSpace(string(value)) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(unicode.ToLower(r))
+			prevDash = false
+		case r == '-' || r == '_' || unicode.IsSpace(r):
+			if b.Len() > 0 && !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+		}
+	}
+	base := strings.Trim(b.String(), "-")
+	if base == "" {
+		base = "section"
+	}
+	return u.unique(base)
+}
+
+func (u *unicodeIDs) Put(value []byte) {
+	base := string(value)
+	if base != "" {
+		u.used[base]++
+	}
+}
+
+func (u *unicodeIDs) unique(base string) []byte {
+	if base == "" {
+		base = "section"
+	}
+	n := u.used[base]
+	u.used[base] = n + 1
+	if n == 0 {
+		return []byte(base)
+	}
+	candidate := fmt.Sprintf("%s-%d", base, n)
+	for u.used[candidate] > 0 {
+		n++
+		candidate = fmt.Sprintf("%s-%d", base, n)
+	}
+	u.used[candidate] = 1
+	return []byte(candidate)
+}
+
+func (r *Renderer) Render(src string) (template.HTML, []TOCItem, error) {
+	source := []byte(src)
+	pctx := parser.NewContext(parser.WithIDs(newUnicodeIDs()))
+	doc := r.md.Parser().Parse(text.NewReader(source), parser.WithContext(pctx))
+
+	var toc []TOCItem
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		h, ok := n.(*ast.Heading)
+		if !ok || h.Level < 1 || h.Level > 4 {
+			return ast.WalkContinue, nil
+		}
+		idRaw, _ := h.AttributeString("id")
+		var id string
+		switch v := idRaw.(type) {
+		case []byte:
+			id = string(v)
+		case string:
+			id = v
+		}
+		headingText := strings.TrimSpace(extractPlainText(h, source))
+		if id != "" && headingText != "" {
+			toc = append(toc, TOCItem{
+				Level: h.Level,
+				ID:    id,
+				Text:  headingText,
+			})
+		}
+		return ast.WalkContinue, nil
+	})
+
+	var buf bytes.Buffer
+	if err := r.md.Renderer().Render(&buf, source, doc); err != nil {
+		return "", nil, err
+	}
+	return template.HTML(buf.String()), toc, nil
+}
+
+func extractPlainText(n ast.Node, source []byte) string {
+	var b strings.Builder
+	_ = ast.Walk(n, func(cur ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch v := cur.(type) {
+		case *ast.Text:
+			b.Write(v.Segment.Value(source))
+		case *ast.CodeSpan:
+			// CodeSpan children are Text nodes; avoid duplicating.
+		case *ast.String:
+			b.Write(v.Value)
+		}
+		return ast.WalkContinue, nil
+	})
+	return b.String()
+}
+
+// makeSnippet extracts a rune-safe plain text excerpt around the first matching search term.
+func makeSnippet(content, query string, maxRunes int) string {
+	if maxRunes <= 0 {
+		maxRunes = 160
+	}
+	// Flatten whitespace and common markdown noise for list previews.
+	clean := strings.ReplaceAll(content, "\r\n", "\n")
+	clean = strings.Join(strings.Fields(clean), " ")
+	runes := []rune(clean)
+	if len(runes) == 0 {
+		return ""
+	}
+	if len(runes) <= maxRunes {
+		return clean
+	}
+
+	start := 0
+	terms := splitSearchTerms(query)
+	if len(terms) > 0 {
+		lower := strings.ToLower(clean)
+		if idx := strings.Index(lower, strings.ToLower(terms[0])); idx >= 0 {
+			runeIdx := len([]rune(lower[:idx]))
+			start = runeIdx - maxRunes/3
+			if start < 0 {
+				start = 0
+			}
+		}
+	}
+	end := start + maxRunes
+	if end > len(runes) {
+		end = len(runes)
+		start = end - maxRunes
+		if start < 0 {
+			start = 0
+		}
+	}
+
+	prefix := ""
+	suffix := ""
+	if start > 0 {
+		prefix = "…"
+	}
+	if end < len(runes) {
+		suffix = "…"
+	}
+	return prefix + string(runes[start:end]) + suffix
+}
+
+// highlightSnippetHTML escapes snippet text safely and wraps case-insensitive
+// matches of query terms in <mark>...</mark>.
+func highlightSnippetHTML(snippet, query string) template.HTML {
+	if snippet == "" {
+		return ""
+	}
+	terms := splitSearchTerms(query)
+	if len(terms) == 0 {
+		return template.HTML(html.EscapeString(snippet))
+	}
+
+	// Match on rune slices with unicode.ToLower per rune so indices align 1:1.
+	orig := []rune(snippet)
+	low := make([]rune, len(orig))
+	for i, r := range orig {
+		low[i] = unicode.ToLower(r)
+	}
+
+	termRunes := make([][]rune, 0, len(terms))
+	for _, t := range terms {
+		tr := []rune(strings.ToLower(t))
+		if len(tr) > 0 {
+			termRunes = append(termRunes, tr)
+		}
+	}
+	sort.Slice(termRunes, func(i, j int) bool {
+		return len(termRunes[i]) > len(termRunes[j])
+	})
+
+	type span struct{ start, end int }
+	var spans []span
+	for i := 0; i < len(low); {
+		matchedLen := 0
+		for _, tr := range termRunes {
+			if i+len(tr) <= len(low) && runesEqual(low[i:i+len(tr)], tr) {
+				matchedLen = len(tr)
+				break
+			}
+		}
+		if matchedLen > 0 {
+			spans = append(spans, span{start: i, end: i + matchedLen})
+			i += matchedLen
+		} else {
+			i++
+		}
+	}
+	if len(spans) == 0 {
+		return template.HTML(html.EscapeString(snippet))
+	}
+
+	var b strings.Builder
+	pos := 0
+	for _, sp := range spans {
+		if sp.start > pos {
+			b.WriteString(html.EscapeString(string(orig[pos:sp.start])))
+		}
+		b.WriteString("<mark>")
+		b.WriteString(html.EscapeString(string(orig[sp.start:sp.end])))
+		b.WriteString("</mark>")
+		pos = sp.end
+	}
+	if pos < len(orig) {
+		b.WriteString(html.EscapeString(string(orig[pos:])))
+	}
+	return template.HTML(b.String())
+}
+
+func runesEqual(a, b []rune) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

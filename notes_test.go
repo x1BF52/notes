@@ -1,0 +1,562 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pocketbase/pocketbase/core"
+)
+
+func newTestApp(t *testing.T) *core.BaseApp {
+	t.Helper()
+	dir := t.TempDir()
+	app := core.NewBaseApp(core.BaseAppConfig{
+		DataDir: dir,
+	})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("bootstrap test app: %v", err)
+	}
+	if err := ensureSchema(app); err != nil {
+		t.Fatalf("ensureSchema: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = app.ResetBootstrapState()
+	})
+	return app
+}
+
+func TestSchemaLockdownAndSettings(t *testing.T) {
+	app := newTestApp(t)
+
+	posts, err := app.FindCollectionByNameOrId(postsCollectionName)
+	if err != nil {
+		t.Fatalf("posts collection missing: %v", err)
+	}
+	if posts.ListRule != nil || posts.ViewRule != nil || posts.CreateRule != nil || posts.UpdateRule != nil || posts.DeleteRule != nil {
+		t.Fatalf("posts native API rules must all be nil (superuser-only)")
+	}
+
+	open := ""
+	posts.ListRule = &open
+	if err := app.Save(posts); err != nil {
+		t.Fatalf("save relaxed posts: %v", err)
+	}
+	if err := ensureSchema(app); err != nil {
+		t.Fatalf("ensureSchema second pass: %v", err)
+	}
+	posts, _ = app.FindCollectionByNameOrId(postsCollectionName)
+	if posts.ListRule != nil {
+		t.Fatalf("ensureSchema did not re-lock posts ListRule")
+	}
+
+	users, err := app.FindCollectionByNameOrId(usersCollectionName)
+	if err != nil || users == nil {
+		t.Fatalf("users auth collection must exist: %v", err)
+	}
+	if users.CreateRule != nil || users.ListRule != nil || users.ViewRule != nil || users.AuthRule != nil {
+		t.Fatalf("users native API & auth rules must be locked down")
+	}
+	if users.PasswordAuth.Enabled || users.OAuth2.Enabled || users.OTP.Enabled {
+		t.Fatalf("native PocketBase auth methods on users should be disabled")
+	}
+
+	if app.Settings().Logs.MaxDays != 1 || app.Settings().Logs.LogIP {
+		t.Fatalf("expected low-RAM log settings (MaxDays=1, LogIP=false), got %+v", app.Settings().Logs)
+	}
+	if app.Settings().Backups.Cron == "" {
+		t.Fatalf("expected in-process auto-backup cron to be configured")
+	}
+}
+
+func TestSingleOwnerEnforcement(t *testing.T) {
+	app := newTestApp(t)
+	col, err := app.FindCollectionByNameOrId(usersCollectionName)
+	if err != nil {
+		t.Fatalf("find users: %v", err)
+	}
+
+	owner := core.NewRecord(col)
+	owner.Set("email", "owner@example.test")
+	owner.Set("password", "OwnerPass123!")
+	owner.Set("is_owner", true)
+	if err := app.Save(owner); err != nil {
+		t.Fatalf("save owner: %v", err)
+	}
+
+	other := core.NewRecord(col)
+	other.Set("email", "stranger@example.test")
+	other.Set("password", "OtherPass123!")
+	other.Set("is_owner", false)
+	if err := app.Save(other); err != nil {
+		t.Fatalf("save non-owner: %v", err)
+	}
+
+	if !isOwnerRecord(owner) {
+		t.Fatalf("owner record must pass isOwnerRecord")
+	}
+	if isOwnerRecord(other) {
+		t.Fatalf("non-owner user must NOT pass isOwnerRecord")
+	}
+}
+
+func TestRendererSafetyAndChineseTOC(t *testing.T) {
+	r := newRenderer()
+	md := "# 香港小鸡邮局排查\n\n## Mox 配置\n\n## Mox 配置\n\n" +
+		"<script>alert(1)</script>\n\n" +
+		"[bad](javascript:alert(2))\n\n" +
+		"```bash\nsystemctl status mox\n```\n"
+
+	out, toc, err := r.Render(md)
+	if err != nil {
+		t.Fatalf("render failed: %v", err)
+	}
+	htmlStr := string(out)
+	if strings.Contains(htmlStr, "<script>") {
+		t.Fatalf("raw script tag was not stripped: %s", htmlStr)
+	}
+	if strings.Contains(htmlStr, "javascript:alert") {
+		t.Fatalf("javascript: url was not stripped: %s", htmlStr)
+	}
+	if len(toc) != 3 {
+		t.Fatalf("expected 3 TOC items, got %d: %+v", len(toc), toc)
+	}
+	if toc[0].ID != "香港小鸡邮局排查" {
+		t.Fatalf("unexpected Chinese heading ID: %q", toc[0].ID)
+	}
+	if toc[1].ID == toc[2].ID {
+		t.Fatalf("duplicate heading IDs not deduplicated: %q", toc[1].ID)
+	}
+}
+
+func TestPostsPrivacySearchPaginationAndMerge(t *testing.T) {
+	app := newTestApp(t)
+
+	priv, err := savePost(app, nil, PostInput{
+		Slug:    "mox-debug-private",
+		Title:   "香港小鸡邮局排查记录",
+		Summary: "Mox 与隧道排查",
+		Content: "排查 `/etc/systemd/system/mox.service` 的 502 Bad Gateway 与 Cloudflared 隧道迁移。",
+		Tags:    []string{"mox", "secret-tag"},
+	})
+	if err != nil {
+		t.Fatalf("save private post: %v", err)
+	}
+	if priv.Visibility != "private" {
+		t.Fatalf("expected default visibility=private, got %q", priv.Visibility)
+	}
+
+	if _, err := savePost(app, nil, PostInput{
+		Slug:  "mox-debug-private",
+		Title: "Duplicate",
+	}); !errors.Is(err, errSlugConflict) {
+		t.Fatalf("expected errSlugConflict, got %v", err)
+	}
+
+	zhPost, err := savePost(app, nil, PostInput{
+		Slug:  "纯中文路径",
+		Title: "纯中文标题",
+	})
+	if err != nil || !validateSlug(zhPost.Slug) {
+		t.Fatalf("non-ASCII slug should fallback cleanly, got slug=%q err=%v", zhPost.Slug, err)
+	}
+
+	pub, err := savePost(app, nil, PostInput{
+		Slug:       "fetchgate-arch",
+		Title:      "Fetchgate 安全反代架构",
+		Summary:    "纯泛反代与 SSRF 防护",
+		Content:    "Go 单文件实现，包含常时间 Token 比对与 DNS 重绑定防护。",
+		Tags:       []string{"go", "security"},
+		Visibility: "public",
+		Pinned:     true,
+	})
+	if err != nil {
+		t.Fatalf("save public post: %v", err)
+	}
+
+	// Verify mergeUpsertInput preserves omitted fields & whitespace title
+	newContent := "更新后的正文"
+	merged := mergeUpsertInput(pub.Slug, pub, agentCreateReq{
+		Title:   "   ",
+		Content: &newContent,
+	})
+	if merged.Title != pub.Title || merged.Summary != pub.Summary || !merged.Pinned || len(merged.Tags) != 2 || merged.Visibility != "public" {
+		t.Fatalf("mergeUpsertInput clobbered omitted fields: %+v", merged)
+	}
+
+	// Seed 12 extra public posts to test pagination & include_content<=10 cap
+	for i := 0; i < 12; i++ {
+		if _, err := savePost(app, nil, PostInput{
+			Slug:       fmt.Sprintf("page-post-%02d", i),
+			Title:      fmt.Sprintf("分页测试文章 %d", i),
+			Content:    "正文内容",
+			Visibility: "public",
+		}); err != nil {
+			t.Fatalf("seed page post %d: %v", i, err)
+		}
+	}
+
+	// Pagination + SkipSnippet
+	p1, err := listPostsPage(app, ListOptions{
+		IncludePrivate: false,
+		SkipSnippet:    true,
+		Limit:          5,
+		Offset:         0,
+	})
+	if err != nil || len(p1.Posts) != 5 || !p1.HasMore {
+		t.Fatalf("page 1 expected 5 posts + HasMore=true, got len=%d hasMore=%v err=%v", len(p1.Posts), p1.HasMore, err)
+	}
+	if p1.Posts[0].Snippet != "" {
+		t.Fatalf("expected empty snippet when SkipSnippet=true, got %q", p1.Posts[0].Snippet)
+	}
+
+	// include_content=true must cap limit at 10
+	bulk, err := listPostsPage(app, ListOptions{
+		IncludePrivate: true,
+		IncludeContent: true,
+		Limit:          100,
+	})
+	if err != nil || len(bulk.Posts) != 10 {
+		t.Fatalf("include_content=true must cap at 10, got len=%d err=%v", len(bulk.Posts), err)
+	}
+
+	// Privacy isolation
+	if _, _, err := getPostBySlug(app, "mox-debug-private", false); !errors.Is(err, errNotFound) {
+		t.Fatalf("expected errNotFound for private post when unauth, got %v", err)
+	}
+	pubTags, err := listTags(app, false)
+	if err != nil {
+		t.Fatalf("listTags public: %v", err)
+	}
+	for _, tc := range pubTags {
+		if tc.Name == "secret-tag" {
+			t.Fatalf("private-only tag leaked to public tag list")
+		}
+	}
+
+	// Search tests
+	cases := []struct {
+		query          string
+		includePrivate bool
+		wantCount      int
+		wantSlug       string
+	}{
+		{"邮局", false, 0, ""},
+		{"邮局", true, 1, "mox-debug-private"},
+		{"排查", true, 1, "mox-debug-private"},
+		{"mox 隧道", true, 1, "mox-debug-private"},
+		{"/etc/systemd", true, 1, "mox-debug-private"},
+		{"反代", false, 1, "fetchgate-arch"},
+		{"SSRF 防护", false, 1, "fetchgate-arch"},
+		{`["go"`, false, 0, ""},
+	}
+	for _, tc := range cases {
+		got, err := listPosts(app, ListOptions{
+			Query:          tc.query,
+			IncludePrivate: tc.includePrivate,
+		})
+		if err != nil {
+			t.Fatalf("search %q failed: %v", tc.query, err)
+		}
+		if len(got) != tc.wantCount {
+			t.Fatalf("search %q (priv=%v): got %d results, want %d", tc.query, tc.includePrivate, len(got), tc.wantCount)
+		}
+		if tc.wantSlug != "" && got[0].Slug != tc.wantSlug {
+			t.Fatalf("search %q: got slug %q, want %q", tc.query, got[0].Slug, tc.wantSlug)
+		}
+	}
+
+	// Streaming Export ZIP
+	var zbuf bytes.Buffer
+	if err := exportPostsZip(app, &zbuf); err != nil {
+		t.Fatalf("exportPostsZip: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zbuf.Bytes()), int64(zbuf.Len()))
+	if err != nil {
+		t.Fatalf("invalid zip: %v", err)
+	}
+	if len(zr.File) != 15 {
+		t.Fatalf("expected 15 exported markdown files, got %d", len(zr.File))
+	}
+}
+
+func TestSecurityHelpersAndPlaceholderRejection(t *testing.T) {
+	// Placeholder secret rejection
+	t.Setenv("NOTES_AGENT_TOKENS", "replace_with_random_64_hex_token_here_min_24_chars")
+	if _, err := loadConfig(); err == nil {
+		t.Fatalf("placeholder token must be rejected by loadConfig")
+	}
+	t.Setenv("NOTES_AGENT_TOKENS", "")
+
+	tok := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+	cfg := &Config{
+		AgentHashes: [][32]byte{sha256.Sum256([]byte(tok))},
+		CSRFSecret:  []byte("0123456789abcdef0123456789abcdef"),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/agent/posts", nil)
+	if cfg.verifyAgentToken(req) {
+		t.Fatalf("empty token should fail")
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if !cfg.verifyAgentToken(req) {
+		t.Fatalf("valid bearer token should pass")
+	}
+	req.Header.Set("Authorization", "Bearer wrong-token-0123456789abcdef")
+	if cfg.verifyAgentToken(req) {
+		t.Fatalf("wrong bearer token should fail")
+	}
+
+	cookieVal := "sample-jwt-token"
+	csrf := cfg.csrfToken(cookieVal)
+	form := url.Values{"_csrf": {csrf}}
+	postReq := httptest.NewRequest(http.MethodPost, "http://example.local/new", strings.NewReader(form.Encode()))
+	postReq.Host = "example.local"
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postReq.Header.Set("Origin", "http://example.local")
+	_ = postReq.ParseForm()
+	if !cfg.verifyCSRFForm(postReq, cookieVal) {
+		t.Fatalf("valid form CSRF should pass")
+	}
+	postReq.Header.Set("Origin", "https://evil.example")
+	if cfg.verifyCSRFForm(postReq, cookieVal) {
+		t.Fatalf("cross-origin request must fail CSRF")
+	}
+
+	if got := safeRedirectTarget(`/\evil.com`, "demo"); got != "/p/demo" {
+		t.Fatalf("backslash open redirect not blocked: %q", got)
+	}
+	if got := safeRedirectTarget(`//evil.com`, "demo"); got != "/p/demo" {
+		t.Fatalf("protocol-relative open redirect not blocked: %q", got)
+	}
+	if got := safeRedirectTarget(`/p/valid-slug`, "demo"); got != "/p/valid-slug" {
+		t.Fatalf("valid post redirect rejected: %q", got)
+	}
+	if got := safeRedirectTarget(`/`, "demo"); got != "/" {
+		t.Fatalf("root redirect rejected: %q", got)
+	}
+	if got := safeRedirectTarget(`/admin`, "demo"); got != "/admin" {
+		t.Fatalf("/admin redirect rejected: %q", got)
+	}
+	if got := safeRedirectTarget(`/admin?tab=posts&filter=private&q=mox&page=2&evil=1`, "demo"); got != "/admin?filter=private&page=2&q=mox&tab=posts" {
+		t.Fatalf("/admin safe query reconstruction failed: %q", got)
+	}
+	if got := safeRedirectTarget(`/admin?evil=1`, "demo"); got != "/admin" {
+		t.Fatalf("/admin unknown param should be stripped to /admin, got: %q", got)
+	}
+	if got := safeLoginNext(`/admin?tab=backups`); got != "/admin?tab=backups" {
+		t.Fatalf("safeLoginNext admin rejected: %q", got)
+	}
+	if got := safeLoginNext(`//evil.com`); got != "/" {
+		t.Fatalf("safeLoginNext open redirect not blocked: %q", got)
+	}
+
+	// Highlight snippet XSS safety & Chinese/ASCII matching
+	hl := string(highlightSnippetHTML(`排查 <script>alert(1)</script> 的 Mox 邮局配置`, `mox 邮局`))
+	if strings.Contains(hl, "<script>") {
+		t.Fatalf("highlightSnippetHTML did not escape raw HTML: %s", hl)
+	}
+	if !strings.Contains(hl, "<mark>Mox</mark>") || !strings.Contains(hl, "<mark>邮局</mark>") {
+		t.Fatalf("highlightSnippetHTML missed expected <mark> matches: %s", hl)
+	}
+
+	lim := newLoginLimiter(2, time.Minute)
+	if !lim.allow("1.2.3.4") || !lim.allow("1.2.3.4") || lim.allow("1.2.3.4") {
+		t.Fatalf("login limiter did not enforce maxHits=2")
+	}
+
+	srv := &Server{cfg: &Config{MaxBodyBytes: 1 << 20}}
+	e := &core.RequestEvent{}
+	e.Request = httptest.NewRequest(http.MethodPost, "/api/agent/posts", strings.NewReader(`{"title":"a"}{"title":"b"}`))
+	e.Response = httptest.NewRecorder()
+	var dst agentCreateReq
+	if err := srv.decodeAgentJSON(e, &dst); err == nil {
+		t.Fatalf("expected error on trailing JSON tokens")
+	}
+}
+
+func TestAdminFeaturesAndSafety(t *testing.T) {
+	app := newTestApp(t)
+
+	// 1. site_config collection must be locked down
+	sc, err := app.FindCollectionByNameOrId(siteConfigCollectionName)
+	if err != nil || sc == nil {
+		t.Fatalf("site_config collection missing: %v", err)
+	}
+	if sc.ListRule != nil || sc.ViewRule != nil || sc.CreateRule != nil || sc.UpdateRule != nil || sc.DeleteRule != nil {
+		t.Fatalf("site_config native API rules must all be nil")
+	}
+
+	// 2. Site meta persistence (including clearing subtitle)
+	cfg := &Config{SiteTitle: "EnvTitle", SiteSubtitle: "EnvSub"}
+	srv, err := newServer(cfg, templatesFS, staticFS)
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	if err := srv.loadSiteMeta(app); err != nil {
+		t.Fatalf("loadSiteMeta initial: %v", err)
+	}
+	if title, sub := srv.siteMeta(); title != "EnvTitle" || sub != "EnvSub" {
+		t.Fatalf("expected env defaults, got (%q, %q)", title, sub)
+	}
+	if err := srv.saveSiteMeta(app, "", "sub"); err == nil {
+		t.Fatalf("empty title must fail")
+	}
+	if err := srv.saveSiteMeta(app, "MyBlog", ""); err != nil {
+		t.Fatalf("saveSiteMeta: %v", err)
+	}
+	if title, sub := srv.siteMeta(); title != "MyBlog" || sub != "" {
+		t.Fatalf("expected updated meta, got (%q, %q)", title, sub)
+	}
+	// Reload into a fresh server to confirm DB persistence overrides env subtitle with empty string
+	srv2, err := newServer(cfg, templatesFS, staticFS)
+	if err != nil {
+		t.Fatalf("newServer2: %v", err)
+	}
+	if err := srv2.loadSiteMeta(app); err != nil {
+		t.Fatalf("loadSiteMeta reload: %v", err)
+	}
+	if title, sub := srv2.siteMeta(); title != "MyBlog" || sub != "" {
+		t.Fatalf("reloaded meta mismatch: (%q, %q)", title, sub)
+	}
+
+	// 3. Stats, PinnedOnly filter, and batch actions
+	for _, s := range []string{"a-one", "b-two", "c-three"} {
+		if _, err := savePost(app, nil, PostInput{Slug: s, Title: "Title " + s, Visibility: "private"}); err != nil {
+			t.Fatalf("save %s: %v", s, err)
+		}
+	}
+	st, err := getPostStats(app)
+	if err != nil || st.Total != 3 || st.Private != 3 || st.Public != 0 || st.Pinned != 0 {
+		t.Fatalf("unexpected initial stats: %+v err=%v", st, err)
+	}
+
+	if n, err := batchUpdatePosts(app, []string{"a-one", "b-two"}, "public"); err != nil || n != 2 {
+		t.Fatalf("batch public: n=%d err=%v", n, err)
+	}
+	if n, err := batchUpdatePosts(app, []string{"a-one"}, "pin"); err != nil || n != 1 {
+		t.Fatalf("batch pin: n=%d err=%v", n, err)
+	}
+	st, _ = getPostStats(app)
+	if st.Total != 3 || st.Public != 2 || st.Private != 1 || st.Pinned != 1 {
+		t.Fatalf("unexpected stats after batch: %+v", st)
+	}
+	pinnedList, err := listPosts(app, ListOptions{IncludePrivate: true, PinnedOnly: true})
+	if err != nil || len(pinnedList) != 1 || pinnedList[0].Slug != "a-one" {
+		t.Fatalf("PinnedOnly filter mismatch: %+v err=%v", pinnedList, err)
+	}
+	if _, err := batchUpdatePosts(app, []string{"a-one"}, "drop-table"); err == nil {
+		t.Fatalf("invalid batch action must fail")
+	}
+	if n, err := batchUpdatePosts(app, []string{"c-three"}, "delete"); err != nil || n != 1 {
+		t.Fatalf("batch delete: n=%d err=%v", n, err)
+	}
+	st, _ = getPostStats(app)
+	if st.Total != 2 {
+		t.Fatalf("expected 2 posts after batch delete, got %d", st.Total)
+	}
+
+	// 4. Backup path safety (traversal & symlink rejection)
+	bdir := backupsDir(app)
+	if err := os.MkdirAll(bdir, 0o700); err != nil {
+		t.Fatalf("mkdir backups: %v", err)
+	}
+	good := filepath.Join(bdir, "notes_manual_20261231_000000.zip")
+	if err := os.WriteFile(good, []byte("PK\x05\x06"+strings.Repeat("\x00", 18)), 0o600); err != nil {
+		t.Fatalf("write good backup: %v", err)
+	}
+	outside := filepath.Join(app.DataDir(), "secret.zip")
+	_ = os.WriteFile(outside, []byte("secret"), 0o600)
+	_ = os.Symlink(outside, filepath.Join(bdir, "evil_link.zip"))
+
+	if _, _, err := safeBackupPath(app, "../secret.zip"); err == nil {
+		t.Fatalf("path traversal must be rejected")
+	}
+	if _, _, err := safeBackupPath(app, "evil_link.zip"); err == nil {
+		t.Fatalf("symlink backup must be rejected")
+	}
+	if p, _, err := safeBackupPath(app, "notes_manual_20261231_000000.zip"); err != nil || p != good {
+		t.Fatalf("valid backup rejected: p=%q err=%v", p, err)
+	}
+	items, err := listBackups(app)
+	if err != nil || len(items) != 1 || items[0].Name != "notes_manual_20261231_000000.zip" {
+		t.Fatalf("listBackups should return only regular valid zip, got %+v err=%v", items, err)
+	}
+}
+
+func TestImageUploadValidationAndRelay(t *testing.T) {
+	// 1. Magic-byte detection must allow PNG/AVIF and reject HTML/SVG/text
+	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if mime, ok := detectAllowedImageMIME(pngBytes); !ok || mime != "image/png" {
+		t.Fatalf("expected valid image/png, got (%q, %v)", mime, ok)
+	}
+	avifHead := append([]byte{0, 0, 0, 0x1c, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f'}, make([]byte, 16)...)
+	if mime, ok := detectAllowedImageMIME(avifHead); !ok || mime != "image/avif" {
+		t.Fatalf("expected valid image/avif, got (%q, %v)", mime, ok)
+	}
+	if _, ok := detectAllowedImageMIME([]byte(`<svg onload="alert(1)"></svg>`)); ok {
+		t.Fatalf("SVG must be rejected")
+	}
+	if _, ok := detectAllowedImageMIME([]byte("hello plain text")); ok {
+		t.Fatalf("plain text must be rejected")
+	}
+
+	if got := sanitizeUploadFilename(`../../evil"name.png`, "image/webp"); got != "evilname.webp" {
+		t.Fatalf("unexpected sanitized filename: %q", got)
+	}
+
+	// 2. Mock upstream NodeImage server
+	const testKey = "0123456789abcdef0123456789abcdef"
+	var gotKey string
+	var gotBytes []byte
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-API-Key")
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			http.Error(w, "bad multipart", http.StatusBadRequest)
+			return
+		}
+		f, _, err := r.FormFile("image")
+		if err != nil {
+			http.Error(w, "missing image", http.StatusBadRequest)
+			return
+		}
+		defer f.Close()
+		gotBytes, _ = io.ReadAll(f)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"success":true,"image_id":"abc123","links":{"direct":"https://cdn.nodeimage.com/i/abc123.png"}}`)
+	}))
+	defer mock.Close()
+
+	srv := &Server{
+		cfg:             &Config{NodeImageAPIKey: testKey},
+		imageUploadURL:  mock.URL,
+		imageHTTPClient: mock.Client(),
+	}
+	ev := &core.RequestEvent{}
+	ev.Request = httptest.NewRequest(http.MethodPost, "/upload-image", nil)
+	direct, id, err := srv.forwardToNodeImage(ev, bytes.NewReader(pngBytes), "shot.png", "image/png")
+	if err != nil {
+		t.Fatalf("forwardToNodeImage failed: %v", err)
+	}
+	if gotKey != testKey {
+		t.Fatalf("upstream did not receive expected X-API-Key")
+	}
+	if !bytes.Equal(gotBytes, pngBytes) {
+		t.Fatalf("upstream received corrupted bytes (got %d, want %d)", len(gotBytes), len(pngBytes))
+	}
+	if direct != "https://cdn.nodeimage.com/i/abc123.png" || id != "abc123" {
+		t.Fatalf("unexpected relay output: direct=%q id=%q", direct, id)
+	}
+}

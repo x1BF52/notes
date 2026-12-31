@@ -1,0 +1,167 @@
+{{define "content"}}
+<div class="index-layout">
+  <main id="main">
+    <!-- Mobile compact search & filter strip (desktop uses right sidebar) -->
+    <div class="mobile-controls">
+      <form method="get" action="/" class="search-box" role="search">
+        <input type="search" name="q" value="{{.Query}}" placeholder="搜索文章…" aria-label="搜索">
+        {{if .ActiveTag}}<input type="hidden" name="tag" value="{{.ActiveTag}}">{{end}}
+        {{if and .IsOwner .ActiveVis}}<input type="hidden" name="vis" value="{{.ActiveVis}}">{{end}}
+        <button type="submit" class="search-submit">搜索</button>
+      </form>
+      <div class="mobile-filter-row">
+        {{if .IsOwner}}
+        <div class="vis-seg" aria-label="可见性筛选">
+          <a href="/?q={{.Query}}&tag={{.ActiveTag}}" class="{{if eq .ActiveVis ""}}active{{end}}">全部</a>
+          <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=public" class="{{if eq .ActiveVis "public"}}active{{end}}">公开</a>
+          <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=private" class="{{if eq .ActiveVis "private"}}active{{end}}">私密</a>
+        </div>
+        {{end}}
+      </div>
+      {{if .Tags}}
+      <div class="mobile-tags" aria-label="标签">
+        <a href="/?q={{.Query}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}" class="mtag {{if eq .ActiveTag ""}}active{{end}}">全部</a>
+        {{range .TopTags}}
+          <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag {{if eq $.ActiveTag .Name}}active{{end}}">{{.Name}}</a>
+        {{end}}
+        {{if .MoreTags}}
+          {{range .MoreTags}}
+            {{if eq $.ActiveTag .Name}}
+              <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag active">{{.Name}}</a>
+            {{end}}
+          {{end}}
+        {{end}}
+      </div>
+      {{if .MoreTags}}
+      <details class="mobile-more-tags">
+        <summary>全部标签（{{len .Tags}}）</summary>
+        <div class="mobile-more-tags-list">
+          {{range .Tags}}
+            <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag {{if eq $.ActiveTag .Name}}active{{end}}">{{.Name}} <span>{{.Count}}</span></a>
+          {{end}}
+        </div>
+      </details>
+      {{end}}
+      {{end}}
+    </div>
+
+    {{if or .Query .ActiveTag (and .IsOwner .ActiveVis)}}
+    <div class="archive-banner">
+      <span>
+        {{if .Query}}搜索「<strong>{{.Query}}</strong>」{{end}}
+        {{if .ActiveTag}}{{if .Query}} · {{end}}标签 <strong>#{{.ActiveTag}}</strong>{{end}}
+        {{if and .IsOwner (eq .ActiveVis "private")}}{{if or .Query .ActiveTag}} · {{end}}仅看私密{{else if and .IsOwner (eq .ActiveVis "public")}}{{if or .Query .ActiveTag}} · {{end}}仅看公开{{end}}
+        （本页 {{.TotalShown}} 篇）
+      </span>
+      <a href="/" class="reset-link">清除筛选</a>
+    </div>
+    {{end}}
+
+    {{if not .Posts}}
+      <div class="empty-state">
+        {{if or .Query .ActiveTag (and .IsOwner .ActiveVis)}}
+          <p>没有匹配当前条件的文章。</p>
+          <p><a href="/" class="btn btn-sm">返回全部文章</a></p>
+        {{else}}
+          <p>还没有发布任何文章。</p>
+          {{if .IsOwner}}<p><a href="/new" class="btn btn-primary btn-sm">写第一篇</a></p>{{end}}
+        {{end}}
+      </div>
+    {{else}}
+      <div class="post-stream">
+        {{range .Posts}}
+        <article class="post">
+          <h2 class="post-title">
+            <a href="/p/{{.Slug}}">{{.Title}}</a>
+            {{if .Pinned}}<span class="badge badge-pin">置顶</span>{{end}}
+            {{if .IsPrivate}}<span class="badge badge-priv">私密</span>{{end}}
+          </h2>
+          <ul class="post-meta">
+            <li><time>{{.DisplayDate}}</time></li>
+            {{if .Tags}}
+            <li class="meta-tags">
+              {{range .Tags}}<a href="/?tag={{.}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}">#{{.}}</a>{{end}}
+            </li>
+            {{end}}
+          </ul>
+          {{if $.Query}}
+            {{if .Snippet}}<p class="post-excerpt">{{highlight .Snippet $.Query}}</p>{{end}}
+          {{end}}
+        </article>
+        {{end}}
+      </div>
+
+      {{if or .HasPrev .HasNext}}
+      <ol class="page-navigator" aria-label="分页">
+        {{if .HasPrev}}
+          <li class="prev"><a href="/?q={{.Query}}&tag={{.ActiveTag}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}&page={{.PrevPage}}">← 上一页</a></li>
+        {{end}}
+        <li class="current"><span>第 {{.Page}} 页</span></li>
+        {{if .HasNext}}
+          <li class="next"><a href="/?q={{.Query}}&tag={{.ActiveTag}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}&page={{.NextPage}}">下一页 →</a></li>
+        {{end}}
+      </ol>
+      {{end}}
+    {{end}}
+  </main>
+
+  <aside id="secondary" aria-label="侧边栏">
+    <section class="widget">
+      <h3 class="widget-title">搜索</h3>
+      <form method="get" action="/" class="search-box" role="search">
+        <input type="search" id="search-input" name="q" value="{{.Query}}" placeholder="关键字（快捷键 /）" aria-label="搜索">
+        {{if .ActiveTag}}<input type="hidden" name="tag" value="{{.ActiveTag}}">{{end}}
+        {{if and .IsOwner .ActiveVis}}<input type="hidden" name="vis" value="{{.ActiveVis}}">{{end}}
+        <button type="submit" class="search-submit">搜</button>
+      </form>
+    </section>
+
+    {{if .IsOwner}}
+    <section class="widget">
+      <h3 class="widget-title">视图</h3>
+      <div class="vis-seg" aria-label="可见性筛选">
+        <a href="/?q={{.Query}}&tag={{.ActiveTag}}" class="{{if eq .ActiveVis ""}}active{{end}}">全部</a>
+        <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=public" class="{{if eq .ActiveVis "public"}}active{{end}}">公开</a>
+        <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=private" class="{{if eq .ActiveVis "private"}}active{{end}}">私密</a>
+      </div>
+    </section>
+    {{end}}
+
+    {{if .Tags}}
+    <section class="widget">
+      <h3 class="widget-title">标签</h3>
+      <ul class="tag-index">
+        <li>
+          <a href="/?q={{.Query}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}" class="tag-row {{if eq .ActiveTag ""}}is-active{{end}}">
+            <span>全部文章</span>
+          </a>
+        </li>
+        {{range .TopTags}}
+        <li>
+          <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="tag-row {{if eq $.ActiveTag .Name}}is-active{{end}}">
+            <span class="tag-name">{{.Name}}</span>
+            <span class="tag-count">{{.Count}}</span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+      {{if .MoreTags}}
+      <details class="more-tags" {{if .ActiveInMore}}open{{end}}>
+        <summary>展开其余 {{len .MoreTags}} 个标签</summary>
+        <ul class="tag-index tag-index-more">
+          {{range .MoreTags}}
+          <li>
+            <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="tag-row {{if eq $.ActiveTag .Name}}is-active{{end}}">
+              <span class="tag-name">{{.Name}}</span>
+              <span class="tag-count">{{.Count}}</span>
+            </a>
+          </li>
+          {{end}}
+        </ul>
+      </details>
+      {{end}}
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}

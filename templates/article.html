@@ -1,0 +1,57 @@
+{{define "content"}}
+<div class="{{if .HasTOC}}article-layout{{else}}article-single{{end}}">
+  <article id="main" class="post-detail">
+    <div class="article-back">
+      <a href="/">← 返回列表</a>
+    </div>
+
+    <header class="article-header">
+      <h1 class="article-title">{{.Post.Title}}</h1>
+      <div class="article-meta-bar">
+        <ul class="post-meta">
+          <li><time>{{.Post.DisplayDate}}</time></li>
+          {{if .Post.Tags}}
+          <li class="meta-tags">
+            {{range .Post.Tags}}<a href="/?tag={{.}}">#{{.}}</a>{{end}}
+          </li>
+          {{end}}
+          {{if .Post.Pinned}}<li><span class="badge badge-pin">置顶</span></li>{{end}}
+          {{if .Post.IsPrivate}}<li><span class="badge badge-priv">私密</span></li>{{end}}
+        </ul>
+        {{if .IsOwner}}
+          <a href="/edit/{{.Post.Slug}}" class="article-edit-link">编辑</a>
+        {{end}}
+      </div>
+      {{if .Post.Summary}}<p class="article-summary">{{.Post.Summary}}</p>{{end}}
+    </header>
+
+    {{if .HasTOC}}
+    <details class="mobile-toc" id="mobile-toc">
+      <summary>本文目录（{{len .TOC}}）</summary>
+      <ul class="mobile-toc-list">
+        {{range .TOC}}
+          <li class="toc-l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>
+        {{end}}
+      </ul>
+    </details>
+    {{end}}
+
+    <div class="markdown-body">
+      {{.HTMLBody}}
+    </div>
+  </article>
+
+  {{if .HasTOC}}
+  <aside class="article-aside" aria-label="本文目录">
+    <section class="widget">
+      <h3 class="widget-title">本文目录</h3>
+      <ul class="toc-list" id="desktop-toc">
+        {{range .TOC}}
+          <li class="toc-l{{.Level}}"><a href="#{{.ID}}" data-toc-id="{{.ID}}">{{.Text}}</a></li>
+        {{end}}
+      </ul>
+    </section>
+  </aside>
+  {{end}}
+</div>
+{{end}}

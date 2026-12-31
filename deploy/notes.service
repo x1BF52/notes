@@ -1,0 +1,34 @@
+[Unit]
+Description=Notes (PocketBase Embedded Blog & Tech Memo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=notes
+Group=notes
+WorkingDirectory=/opt/notes
+EnvironmentFile=/opt/notes/env
+Environment=GOMEMLIMIT=48MiB
+Environment=GOMAXPROCS=1
+ExecStart=/opt/notes/notes --dir /opt/notes/pb_data serve --http=127.0.0.1:8090
+Restart=on-failure
+RestartSec=3
+
+# Resource & security hardening
+MemoryHigh=80M
+MemoryMax=112M
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/opt/notes/pb_data
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

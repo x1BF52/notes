@@ -1,0 +1,14 @@
+.git
+.gitignore
+notes
+pb_data/
+*.db
+*.db-shm
+*.db-wal
+env
+.env
+*.bak*
+deploy/
+scripts/
+compose.yaml
+*.md

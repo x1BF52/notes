@@ -1,0 +1,85 @@
+{{define "content"}}
+<section class="editor-wrap">
+  <form method="post" action="{{if .IsNew}}/new{{else}}/edit/{{.OrigSlug}}{{end}}" id="post-form" class="editor-form" data-dirty="{{if .Dirty}}true{{else}}false{{end}}">
+    <input type="hidden" name="_csrf" id="csrf-token" value="{{.CSRFToken}}">
+    {{if not .IsNew}}<input type="hidden" name="orig_updated" value="{{.OrigUpdated}}">{{end}}
+    {{if .Conflict}}<input type="hidden" name="server_updated" value="{{.ServerUpdated}}">{{end}}
+
+    <div class="editor-topbar">
+      <a href="{{if .IsNew}}/admin{{else}}/p/{{.OrigSlug}}{{end}}" class="back-link">← {{if .IsNew}}返回后台{{else}}返回文章{{end}}</a>
+      <div class="editor-topbar-right">
+        <span id="save-status" class="save-status {{if .Conflict}}is-warn{{else if .Dirty}}is-dirty{{else if .SavedNotice}}is-saved{{end}}">
+          {{if .Conflict}}发现更新版本{{else if .Dirty}}未保存{{else if .SavedNotice}}已保存{{else if .IsNew}}新草稿{{else}}已同步{{end}}
+        </span>
+        <button type="submit" name="intent" value="save" id="btn-save-stay" class="btn btn-sm">保存</button>
+        <button type="submit" name="intent" value="view" class="btn btn-primary btn-sm">保存并查看</button>
+      </div>
+    </div>
+
+    {{if .Conflict}}
+    <div class="conflict-box" role="alert">
+      <div class="conflict-title">发现更新版本，已暂停保存以防覆盖</div>
+      <p>这篇文章刚刚已被 AI 或其他设备更新（服务端版本：<code>{{.ServerUpdated}}</code>）。你当前编辑的内容已完整保留在下方，请先核对再决定是否覆盖。</p>
+      <div class="conflict-actions">
+        <a href="/p/{{.OrigSlug}}" target="_blank" rel="noopener" class="btn btn-sm">新标签页查看最新版本</a>
+        <button type="button" id="copy-draft-btn" class="btn btn-sm">复制我的正文</button>
+        <button type="submit" name="force_overwrite" value="1" class="btn btn-sm btn-danger" id="btn-force-overwrite">确认覆盖最新版本</button>
+      </div>
+    </div>
+    {{end}}
+
+    <div class="editor-title-field">
+      <label for="title" class="sr-only">文章标题</label>
+      <input type="text" id="title" name="title" value="{{.Post.Title}}" required maxlength="300" placeholder="输入文章标题…">
+    </div>
+
+    <div class="editor-bar">
+      <div class="editor-tabs">
+        <button type="button" class="tab-btn active" id="tab-edit">Markdown</button>
+        <button type="button" class="tab-btn" id="tab-preview">预览</button>
+        {{if .HasImageUpload}}
+          <button type="button" class="tab-btn tab-upload" id="btn-upload-image" title="上传公开图片到 NodeImage（支持粘贴/拖拽）">+ 插图</button>
+          <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden>
+        {{end}}
+      </div>
+      <div class="editor-bar-right">
+        <div class="vis-radios" role="radiogroup" aria-label="可见性">
+          <label><input type="radio" name="visibility" value="private" {{if ne .Post.Visibility "public"}}checked{{end}}> 私密</label>
+          <label><input type="radio" name="visibility" value="public" {{if eq .Post.Visibility "public"}}checked{{end}}> 公开</label>
+        </div>
+        <span class="editor-hint">Ctrl+S 原地保存</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="content" class="sr-only">正文</label>
+      <textarea id="content" name="content" rows="22" placeholder="输入 Markdown 正文…">
+{{.Post.Content}}</textarea>
+      <div id="preview-pane" class="markdown-body preview-box" hidden></div>
+    </div>
+
+    <div class="field">
+      <label for="tags">标签（逗号分隔）</label>
+      <input type="text" id="tags" name="tags" value="{{.Post.TagsCSV}}" placeholder="例如：go, vps, linux">
+    </div>
+
+    <details class="editor-more" {{if or .Error (and (not .IsNew) .Post.Pinned)}}open{{end}}>
+      <summary>文章设置（路径 Slug / 摘要 / 置顶）</summary>
+      <div class="editor-more-body">
+        <div class="field">
+          <label for="slug">URL 路径 Slug{{if not .IsNew}} <span class="field-note">（修改后原文章链接会失效）</span>{{else}} <span class="field-note">（留空将自动生成）</span>{{end}}</label>
+          <input type="text" id="slug" name="slug" value="{{.Post.Slug}}" placeholder="例如：mox-mail-setup" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="summary">摘要（可选，展示在文章导语与搜索结果）</label>
+          <input type="text" id="summary" name="summary" value="{{.Post.Summary}}" maxlength="1000" placeholder="一句话概括这篇文章">
+        </div>
+        <label class="checkbox-label">
+          <input type="checkbox" name="pinned" {{if .Post.Pinned}}checked{{end}}>
+          <span>在首页置顶此文章</span>
+        </label>
+      </div>
+    </details>
+  </form>
+</section>
+{{end}}

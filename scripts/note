@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Minimal CLI client for AI / terminal management of notes.
+# Resolution order:
+#   1) Env: NOTES_URL / NOTES_TOKEN
+#   2) Sidecar files next to this script (resolved through symlinks): note.url / note.token
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || realpath "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
+
+if [[ -z "${NOTES_URL:-}" && -r "${SCRIPT_DIR}/note.url" ]]; then
+  NOTES_URL="$(tr -d '\r\n' < "${SCRIPT_DIR}/note.url")"
+fi
+if [[ -z "${NOTES_TOKEN:-}" && -r "${SCRIPT_DIR}/note.token" ]]; then
+  NOTES_TOKEN="$(tr -d ' \t\r\n' < "${SCRIPT_DIR}/note.token")"
+fi
+
+NOTES_URL="${NOTES_URL:-http://127.0.0.1:8090}"
+NOTES_URL="${NOTES_URL%/}"
+NOTES_TOKEN="${NOTES_TOKEN:-}"
+
+if [[ -z "$NOTES_TOKEN" ]]; then
+  echo "error: NOTES_TOKEN is not set (and ${SCRIPT_DIR}/note.token not found)" >&2
+  exit 1
+fi
+if [[ "$NOTES_TOKEN" == *$'\n'* || "$NOTES_TOKEN" == *$'\r'* || "$NOTES_TOKEN" == *\"* || "$NOTES_TOKEN" == *\\* ]]; then
+  echo "error: NOTES_TOKEN contains invalid control/quote characters" >&2
+  exit 1
+fi
+
+# Strictly require https:// unless host is an exact loopback address
+python3 -c '
+import sys, urllib.parse
+u = urllib.parse.urlparse(sys.argv[1])
+host = (u.hostname or "").lower()
+if u.scheme == "https" and host:
+    sys.exit(0)
+if u.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+    sys.exit(0)
+print("error: non-loopback NOTES_URL must use https://", file=sys.stderr)
+sys.exit(1)
+' "$NOTES_URL"
+
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  note list [query]
+  note get <slug>
+  note put <slug> --title <title> [--vis public|private] [--tags a,b] [--summary text] [--pinned|--unpinned] < body.md
+  note vis <slug> <public|private>
+  note rm <slug>
+EOF
+  exit 2
+}
+
+urlencode() {
+  python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"
+}
+
+api() {
+  local method="$1" path="$2"
+  shift 2
+  # Pass Authorization header via process substitution so token never appears in argv/cmdline.
+  curl -q -fsS --connect-timeout 10 --max-time 30 -X "$method" \
+    -K <(printf 'header = "Authorization: Bearer %s"\n' "$NOTES_TOKEN") \
+    -H "Content-Type: application/json" \
+    "$@" \
+    "${NOTES_URL}${path}"
+}
+
+cmd="${1:-}"
+[[ -z "$cmd" ]] && usage
+shift
+
+case "$cmd" in
+  list)
+    q="${1:-}"
+    qs=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.urlencode({"q": sys.argv[1]}))' "$q")
+    api GET "/api/agent/posts?${qs}"
+    echo ""
+    ;;
+  get)
+    slug="${1:-}"; [[ -z "$slug" ]] && usage
+    api GET "/api/agent/posts/$(urlencode "$slug")"
+    echo ""
+    ;;
+  put)
+    slug="${1:-}"; [[ -z "$slug" ]] && usage
+    shift
+    title="" vis="" tags="" has_tags="0" summary="" has_summary="0" pinned=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --title)
+          [[ $# -ge 2 ]] || { echo "error: --title requires a value" >&2; exit 2; }
+          title="$2"; shift 2 ;;
+        --vis)
+          [[ $# -ge 2 ]] || { echo "error: --vis requires a value" >&2; exit 2; }
+          vis="$2"; shift 2 ;;
+        --tags)
+          [[ $# -ge 2 ]] || { echo "error: --tags requires a value" >&2; exit 2; }
+          tags="$2"; has_tags="1"; shift 2 ;;
+        --summary)
+          [[ $# -ge 2 ]] || { echo "error: --summary requires a value" >&2; exit 2; }
+          summary="$2"; has_summary="1"; shift 2 ;;
+        --pinned) pinned="true"; shift ;;
+        --unpinned) pinned="false"; shift ;;
+        *) echo "unknown flag: $1" >&2; exit 2 ;;
+      esac
+    done
+    [[ -z "$title" ]] && { echo "error: --title is required" >&2; exit 2; }
+    payload=$(python3 -c '
+import json, sys
+body = sys.stdin.read()
+doc = {"title": sys.argv[1], "content": body}
+if sys.argv[2]:
+    doc["visibility"] = sys.argv[2]
+if sys.argv[3] == "1":
+    doc["tags"] = [t.strip() for t in sys.argv[4].split(",") if t.strip()]
+if sys.argv[5] == "1":
+    doc["summary"] = sys.argv[6]
+if sys.argv[7] in ("true", "false"):
+    doc["pinned"] = (sys.argv[7] == "true")
+print(json.dumps(doc, ensure_ascii=False))
+' "$title" "$vis" "$has_tags" "$tags" "$has_summary" "$summary" "$pinned")
+    printf '%s' "$payload" | api PUT "/api/agent/posts/$(urlencode "$slug")" --data-binary @-
+    echo ""
+    ;;
+  vis)
+    slug="${1:-}"; vis="${2:-}"
+    [[ -z "$slug" || ( "$vis" != "public" && "$vis" != "private" ) ]] && usage
+    printf '{"visibility":"%s"}' "$vis" | api PATCH "/api/agent/posts/$(urlencode "$slug")" --data-binary @-
+    echo ""
+    ;;
+  rm)
+    slug="${1:-}"; [[ -z "$slug" ]] && usage
+    api DELETE "/api/agent/posts/$(urlencode "$slug")"
+    echo ""
+    ;;
+  *)
+    usage
+    ;;
+esac

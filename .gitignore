@@ -1,0 +1,8 @@
+notes
+pb_data/
+*.db
+*.db-shm
+*.db-wal
+env
+.env
+*.bak*

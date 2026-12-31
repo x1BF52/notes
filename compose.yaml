@@ -1,0 +1,25 @@
+services:
+  notes:
+    build: .
+    image: notes:local
+    container_name: notes
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 96m
+    pids_limit: 64
+    env_file:
+      - ./env
+    environment:
+      - GOMEMLIMIT=48MiB
+      - GOMAXPROCS=1
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./pb_data:/data
+    tmpfs:
+      - /tmp:size=16m

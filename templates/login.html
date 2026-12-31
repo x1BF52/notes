@@ -1,0 +1,18 @@
+{{define "content"}}
+<section class="login-box">
+  <h1>登录</h1>
+  <p class="muted">登录后可阅读私密文章并进入后台管理。</p>
+  <form method="post" action="/login">
+    {{if .LoginNext}}<input type="hidden" name="next" value="{{.LoginNext}}">{{end}}
+    <div class="field">
+      <label for="email">邮箱</label>
+      <input type="email" id="email" name="email" required autofocus autocomplete="username">
+    </div>
+    <div class="field">
+      <label for="password">密码</label>
+      <input type="password" id="password" name="password" required autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">登录</button>
+  </form>
+</section>
+{{end}}
