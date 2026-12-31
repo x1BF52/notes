@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,7 @@ type Server struct {
 	metaSaveMu      sync.Mutex
 	siteTitle       string
 	siteSubtitle    string
+	assetVer        string
 	renderer        *Renderer
 	templates       map[string]*template.Template
 	staticFS        fs.FS
@@ -35,6 +38,17 @@ type Server struct {
 	uploadSem       chan struct{}
 	imageUploadURL  string
 	imageHTTPClient *http.Client
+}
+
+func computeAssetVersion(staticFS fs.FS) string {
+	h := sha256.New()
+	for _, name := range []string{"style.css", "app.js", "theme.js"} {
+		if b, err := fs.ReadFile(staticFS, name); err == nil {
+			h.Write([]byte(name))
+			h.Write(b)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:10]
 }
 
 func newServer(cfg *Config, tmplFS, staticFS fs.FS) (*Server, error) {
@@ -58,6 +72,7 @@ func newServer(cfg *Config, tmplFS, staticFS fs.FS) (*Server, error) {
 		cfg:          cfg,
 		siteTitle:    cfg.SiteTitle,
 		siteSubtitle: cfg.SiteSubtitle,
+		assetVer:     computeAssetVersion(subStatic),
 		renderer:     newRenderer(),
 		templates:    tmpls,
 		staticFS:     subStatic,
@@ -117,6 +132,7 @@ type baseView struct {
 	SiteTitle      string
 	SiteSubtitle   string
 	PageTitle      string
+	AssetVer       string
 	ContainerClass string
 	ActiveNav      string
 	HasMobileTOC   bool
@@ -157,6 +173,7 @@ func (s *Server) baseData(e *core.RequestEvent, pageTitle string) (baseView, *co
 		SiteTitle:    siteTitle,
 		SiteSubtitle: siteSubtitle,
 		PageTitle:    pageTitle,
+		AssetVer:     s.assetVer,
 		IsOwner:      owner != nil,
 	}
 	if owner != nil {
@@ -406,6 +423,7 @@ func (s *Server) handleArticle(e *core.RequestEvent) error {
 
 	siteTitle, _ := s.siteMeta()
 	base.PageTitle = post.Title + " · " + siteTitle
+	base.ContainerClass = "container-article"
 	hasTOC := len(toc) >= 2
 	base.HasMobileTOC = hasTOC
 	isPrivateResp := owner != nil || post.IsPrivate()

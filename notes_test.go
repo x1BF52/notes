@@ -560,3 +560,25 @@ func TestImageUploadValidationAndRelay(t *testing.T) {
 		t.Fatalf("unexpected relay output: direct=%q id=%q", direct, id)
 	}
 }
+
+func TestFormatLocalDateTimezone(t *testing.T) {
+	shanghai := time.FixedZone("CST", 8*3600)
+	if got := formatLocalDate("2026-12-31 17:15:22.123Z", "", shanghai); got != "2027-01-01" {
+		t.Fatalf("UTC->CST rollover failed: got %q, want 2027-01-01", got)
+	}
+	if got := formatLocalDate("", "2026-12-31T16:00:00Z", shanghai); got != "2027-01-01" {
+		t.Fatalf("RFC3339 fallback failed: got %q, want 2027-01-01", got)
+	}
+	if got := formatLocalDate("2026-12-31 15:59:59.999Z", "", shanghai); got != "2026-12-31" {
+		t.Fatalf("same-day conversion failed: got %q, want 2026-12-31", got)
+	}
+
+	p4 := Post{Tags: []string{"a", "b", "c", "d"}}
+	if len(p4.PreviewTags(3)) != 4 || len(p4.ExtraTags(3)) != 0 {
+		t.Fatalf("expected 4 tags not to collapse into +1")
+	}
+	p7 := Post{Tags: []string{"a", "b", "c", "d", "e", "f", "g"}}
+	if len(p7.PreviewTags(3)) != 3 || len(p7.ExtraTags(3)) != 4 {
+		t.Fatalf("expected 7 tags to split 3+4, got %d+%d", len(p7.PreviewTags(3)), len(p7.ExtraTags(3)))
+	}
+}

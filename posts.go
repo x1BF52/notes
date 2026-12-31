@@ -51,9 +51,30 @@ func (p Post) IsPrivate() bool {
 }
 
 func (p Post) DisplayDate() string {
-	s := p.Updated
+	return formatLocalDate(p.Updated, p.Created, time.Local)
+}
+
+func formatLocalDate(updated, created string, loc *time.Location) string {
+	s := strings.TrimSpace(updated)
 	if s == "" {
-		s = p.Created
+		s = strings.TrimSpace(created)
+	}
+	if s == "" {
+		return ""
+	}
+	if loc == nil {
+		loc = time.Local
+	}
+	layouts := []string{
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05Z07:00",
+		time.RFC3339Nano,
+		time.RFC3339,
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.In(loc).Format("2006-01-02")
+		}
 	}
 	if len(s) >= 10 {
 		return s[:10]
@@ -63,6 +84,23 @@ func (p Post) DisplayDate() string {
 
 func (p Post) TagsCSV() string {
 	return strings.Join(p.Tags, ", ")
+}
+
+// PreviewTags returns the leading tags to display inline without clutter.
+// If len(Tags) <= limit+1, all tags are returned to avoid a pointless "+1" collapse.
+func (p Post) PreviewTags(limit int) []string {
+	if limit <= 0 || len(p.Tags) <= limit+1 {
+		return p.Tags
+	}
+	return p.Tags[:limit]
+}
+
+// ExtraTags returns the remaining tags hidden behind the "+N" chip.
+func (p Post) ExtraTags(limit int) []string {
+	if limit <= 0 || len(p.Tags) <= limit+1 {
+		return nil
+	}
+	return p.Tags[limit:]
 }
 
 type TagCount struct {

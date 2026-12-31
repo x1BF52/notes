@@ -138,7 +138,71 @@
       wrap.appendChild(pre);
     });
   };
-  document.querySelectorAll(".markdown-body").forEach(enhanceCodeBlocks);
+  // 4a. Responsive table wrapper + smart column width protection (prevents mid-word crushing)
+  const enhanceTables = (container) => {
+    if (!container) return;
+    container.querySelectorAll("table").forEach((table) => {
+      if (table.dataset.enhanced === "1") return;
+      table.dataset.enhanced = "1";
+
+      if (!table.parentElement || !table.parentElement.classList.contains("table-wrap")) {
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
+        table.parentNode.insertBefore(wrap, table);
+        wrap.appendChild(table);
+      }
+
+      const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
+      if (bodyRows.length === 0) return;
+
+      const colCount = bodyRows.reduce((m, r) => Math.max(m, r.children.length), 0);
+      const stats = Array.from({ length: colCount }, () => ({
+        maxLen: 0,
+        allCompact: true,
+        hasProse: false,
+      }));
+
+      for (const row of bodyRows) {
+        Array.from(row.children).forEach((cell, idx) => {
+          const text = (cell.textContent || "").trim().replace(/\s+/g, " ");
+          const len = text.length;
+          const st = stats[idx];
+          if (!st || len === 0) return;
+          if (len > st.maxLen) st.maxLen = len;
+          // Single unbroken hash/token (e.g., 32-char MD5) or short label (<= 18 chars)
+          const isUnbrokenToken = !/\s/.test(text) && len <= 36;
+          if (!(len <= 18 || isUnbrokenToken)) {
+            st.allCompact = false;
+          }
+          if (len > 40) {
+            st.hasProse = true;
+          }
+        });
+      }
+
+      const allRows = Array.from(table.querySelectorAll("tr"));
+      for (let idx = 0; idx < colCount; idx++) {
+        const st = stats[idx];
+        if (!st || st.maxLen === 0) continue;
+        let cls = "";
+        if (st.allCompact) {
+          cls = "col-nowrap";
+        } else if (st.hasProse) {
+          cls = "col-wide";
+        }
+        if (!cls) continue;
+        for (const row of allRows) {
+          const cell = row.children[idx];
+          if (cell) cell.classList.add(cls);
+        }
+      }
+    });
+  };
+
+  document.querySelectorAll(".markdown-body").forEach((el) => {
+    enhanceCodeBlocks(el);
+    enhanceTables(el);
+  });
 
   // 4b. Desktop TOC active section highlight
   const desktopToc = document.getElementById("desktop-toc");
@@ -154,7 +218,17 @@
         if (!id || id === currentId) return;
         currentId = id;
         for (const it of items) {
-          it.link.classList.toggle("is-active", it.el.id === id);
+          const active = it.el.id === id;
+          it.link.classList.toggle("is-active", active);
+          if (active && desktopToc.scrollHeight > desktopToc.clientHeight) {
+            const linkRect = it.link.getBoundingClientRect();
+            const tocRect = desktopToc.getBoundingClientRect();
+            if (linkRect.top < tocRect.top + 8) {
+              desktopToc.scrollTop += (linkRect.top - tocRect.top) - 24;
+            } else if (linkRect.bottom > tocRect.bottom - 8) {
+              desktopToc.scrollTop += (linkRect.bottom - tocRect.bottom) + 24;
+            }
+          }
         }
       };
 
@@ -275,6 +349,64 @@
         e.preventDefault();
       }
     });
+  }
+
+  // 5c. Adaptive single-row tag clamping on post lists (keeps at least MIN_LIST_TAGS visible on ultra-narrow screens)
+  const MIN_LIST_TAGS = 2;
+  const clampMetaList = (meta) => {
+    if (!meta || meta.dataset.tagExpanded === "1") return;
+    const tagBox = meta.querySelector(".meta-tags");
+    if (!tagBox) return;
+    const links = Array.from(tagBox.querySelectorAll("a"));
+    const oldBtn = tagBox.querySelector(".meta-tags-more");
+    if (oldBtn) oldBtn.remove();
+    links.forEach((a) => { a.hidden = false; });
+    if (links.length <= MIN_LIST_TAGS) return;
+
+    const anchor = meta.querySelector("time") || links[0];
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.height === 0) return;
+    const rowTop = anchorRect.top;
+    const fitsSingleRow = (el) => el.getBoundingClientRect().top <= rowTop + 4;
+
+    if (links.every(fitsSingleRow)) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "meta-tags-more";
+    btn.setAttribute("aria-expanded", "false");
+    btn.addEventListener("click", () => {
+      meta.dataset.tagExpanded = "1";
+      links.forEach((a) => { a.hidden = false; });
+      btn.remove();
+    });
+    tagBox.appendChild(btn);
+
+    let visibleCount = links.length;
+    while (visibleCount > MIN_LIST_TAGS) {
+      visibleCount--;
+      links[visibleCount].hidden = true;
+      const hiddenLinks = links.slice(visibleCount);
+      btn.textContent = "+" + hiddenLinks.length;
+      btn.title = hiddenLinks.map((a) => a.textContent.trim()).join(" ");
+      if (fitsSingleRow(btn) && fitsSingleRow(links[visibleCount - 1])) {
+        break;
+      }
+    }
+    if (visibleCount === links.length) {
+      btn.remove();
+    }
+  };
+
+  const clampableMetas = Array.from(document.querySelectorAll('.post-meta[data-tag-clamp="1"]'));
+  if (clampableMetas.length > 0) {
+    const runClampAll = () => clampableMetas.forEach(clampMetaList);
+    runClampAll();
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(runClampAll, 80);
+    }, { passive: true });
   }
 
   // 6. Markdown editor helpers (safe draft guard, in-place Ctrl+S, AbortController preview)
@@ -557,6 +689,7 @@
         previewPane.dataset.rendered = "1";
         lastPreviewSrc = src;
         enhanceCodeBlocks(previewPane);
+        enhanceTables(previewPane);
         previewPane.scrollTop = previewScroll;
       } catch (err) {
         if (err && err.name === "AbortError") return;

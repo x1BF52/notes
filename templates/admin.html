@@ -104,7 +104,8 @@
               <div class="row-sub">
                 <code>/p/{{.Slug}}</code>
                 {{if .Tags}}
-                  <span class="row-tags">{{range .Tags}}#{{.}} {{end}}</span>
+                  {{$extra := .ExtraTags 3}}
+                  <span class="row-tags">{{range (.PreviewTags 3)}}#{{.}} {{end}}{{if $extra}}<span class="meta-tags-more-static" title="{{range $i, $t := $extra}}{{if $i}} {{end}}#{{$t}}{{end}}">+{{len $extra}}</span>{{end}}</span>
                 {{end}}
               </div>
             </td>

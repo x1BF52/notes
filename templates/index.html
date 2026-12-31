@@ -76,7 +76,7 @@
             {{if .Pinned}}<span class="badge badge-pin">置顶</span>{{end}}
             {{if .IsPrivate}}<span class="badge badge-priv">私密</span>{{end}}
           </h2>
-          <ul class="post-meta">
+          <ul class="post-meta" data-tag-clamp="1">
             <li><time>{{.DisplayDate}}</time></li>
             {{if .Tags}}
             <li class="meta-tags">

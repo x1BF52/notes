@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.PageTitle}}</title>
-  <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js?v={{.AssetVer}}"></script>
+  <link rel="stylesheet" href="/static/style.css?v={{.AssetVer}}">
 </head>
 <body>
   <header id="header">
@@ -34,26 +34,26 @@
             <a href="/new" class="mobile-write-btn" aria-label="新建文章">写</a>
           {{end}}
           <button type="button" id="theme-toggle" class="icon-btn" title="主题：跟随系统" aria-label="切换亮/暗/跟随系统主题">◐</button>
-          <button type="button" id="nav-switch" class="nav-switch" aria-label="展开菜单" aria-expanded="false"><span></span></button>
+          {{if .IsOwner}}
+            <button type="button" id="nav-switch" class="nav-switch" aria-label="展开菜单" aria-expanded="false"><span></span></button>
+          {{end}}
         </div>
       </div>
     </div>
 
+    {{if .IsOwner}}
     <div id="mobile-drawer" class="mobile-drawer" hidden>
       <div class="container drawer-inner">
         <a href="/">首页</a>
-        {{if .IsOwner}}
-          <a href="/new">新建文章</a>
-          <a href="/admin">管理后台</a>
-          <form method="post" action="/logout" class="drawer-logout">
-            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-            <button type="submit" class="drawer-danger">退出登录</button>
-          </form>
-        {{else}}
-          <a href="/login">登录</a>
-        {{end}}
+        <a href="/new">新建文章</a>
+        <a href="/admin">管理后台</a>
+        <form method="post" action="/logout" class="drawer-logout">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="drawer-danger">退出登录</button>
+        </form>
       </div>
     </div>
+    {{end}}
   </header>
 
   <div id="body">
@@ -71,15 +71,13 @@
   <footer id="footer">
     <div class="container{{if .ContainerClass}} {{.ContainerClass}}{{end}} footer-inner">
       <span>&copy; {{.SiteTitle}}</span>
+      {{if .IsOwner}}
       <span class="footer-links">
-        {{if .IsOwner}}
-          <a href="/admin">管理后台</a>
-        {{else}}
-          <a href="/login">登录</a>
-        {{end}}
+        <a href="/admin">管理后台</a>
       </span>
+      {{end}}
     </div>
   </footer>
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
 </body>
 </html>
