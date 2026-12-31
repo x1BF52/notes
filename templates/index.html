@@ -18,6 +18,26 @@
         </div>
       </div>
       {{end}}
+      <div class="mobile-divider">
+        {{if .Tags}}
+        <details class="mobile-tag-toggle">
+          <summary>
+            <span class="mobile-sec-label">文章</span>
+            <span class="mobile-tag-trigger">标签 ({{len .Tags}})</span>
+          </summary>
+          <div class="mobile-tag-panel">
+            <a href="/?q={{.Query}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}" class="mtag-chip {{if eq .ActiveTag ""}}active{{end}}">全部</a>
+            {{range .Tags}}
+              <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag-chip {{if eq $.ActiveTag .Name}}active{{end}}">#{{.Name}}<span>{{.Count}}</span></a>
+            {{end}}
+          </div>
+        </details>
+        {{else}}
+        <div class="mobile-sec-plain">
+          <span class="mobile-sec-label">文章</span>
+        </div>
+        {{end}}
+      </div>
     </div>
 
     {{if or .Query .ActiveTag (and .IsOwner .ActiveVis)}}
