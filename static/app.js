@@ -402,6 +402,7 @@
   if (clampableMetas.length > 0) {
     const runClampAll = () => clampableMetas.forEach(clampMetaList);
     runClampAll();
+    window.addEventListener("load", runClampAll, { once: true });
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
       window.clearTimeout(resizeTimer);

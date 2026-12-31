@@ -703,15 +703,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   color: var(--muted);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 .mobile-tag-trigger::after {
-  content: "▾";
-  font-size: 0.74rem;
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.4px solid currentColor;
+  border-bottom: 1.4px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
   transition: transform 0.16s ease;
 }
 .mobile-tag-toggle[open] .mobile-tag-trigger { color: var(--accent); }
-.mobile-tag-toggle[open] .mobile-tag-trigger::after { transform: rotate(180deg); }
+.mobile-tag-toggle[open] .mobile-tag-trigger::after { transform: translateY(2px) rotate(-135deg); }
 .mobile-tag-panel {
   display: flex;
   flex-wrap: wrap;
