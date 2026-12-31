@@ -677,44 +677,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* Mobile-only search/filter controls */
 .mobile-controls { display: none; margin-bottom: 18px; }
 .mobile-filter-row { margin-top: 10px; }
-.mobile-tags {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  margin-top: 10px;
-  padding: 2px 0;
-}
-.mobile-tags::-webkit-scrollbar { display: none; }
-.mtag {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  font-size: 0.82rem;
-  color: var(--muted);
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  white-space: nowrap;
-}
-.mtag.active {
-  color: var(--bg);
-  background: var(--title);
-  border-color: var(--title);
-  font-weight: 600;
-}
-.mobile-more-tags { margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
-.mobile-more-tags > summary { cursor: pointer; padding: 4px 0; }
-.mobile-more-tags-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.mobile-more-tags-list .mtag span { margin-left: 4px; font-family: var(--mono); font-size: 0.74rem; opacity: 0.75; }
 
 /* === 6. Article Reading Layout & Fixed Sticky TOC === */
 .article-layout {

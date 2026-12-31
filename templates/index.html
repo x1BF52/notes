@@ -9,39 +9,14 @@
         {{if and .IsOwner .ActiveVis}}<input type="hidden" name="vis" value="{{.ActiveVis}}">{{end}}
         <button type="submit" class="search-submit">搜索</button>
       </form>
+      {{if .IsOwner}}
       <div class="mobile-filter-row">
-        {{if .IsOwner}}
         <div class="vis-seg" aria-label="可见性筛选">
           <a href="/?q={{.Query}}&tag={{.ActiveTag}}" class="{{if eq .ActiveVis ""}}active{{end}}">全部</a>
           <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=public" class="{{if eq .ActiveVis "public"}}active{{end}}">公开</a>
           <a href="/?q={{.Query}}&tag={{.ActiveTag}}&vis=private" class="{{if eq .ActiveVis "private"}}active{{end}}">私密</a>
         </div>
-        {{end}}
       </div>
-      {{if .Tags}}
-      <div class="mobile-tags" aria-label="标签">
-        <a href="/?q={{.Query}}{{if and .IsOwner .ActiveVis}}&vis={{.ActiveVis}}{{end}}" class="mtag {{if eq .ActiveTag ""}}active{{end}}">全部</a>
-        {{range .TopTags}}
-          <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag {{if eq $.ActiveTag .Name}}active{{end}}">{{.Name}}</a>
-        {{end}}
-        {{if .MoreTags}}
-          {{range .MoreTags}}
-            {{if eq $.ActiveTag .Name}}
-              <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag active">{{.Name}}</a>
-            {{end}}
-          {{end}}
-        {{end}}
-      </div>
-      {{if .MoreTags}}
-      <details class="mobile-more-tags">
-        <summary>全部标签（{{len .Tags}}）</summary>
-        <div class="mobile-more-tags-list">
-          {{range .Tags}}
-            <a href="/?q={{$.Query}}&tag={{.Name}}{{if and $.IsOwner $.ActiveVis}}&vis={{$.ActiveVis}}{{end}}" class="mtag {{if eq $.ActiveTag .Name}}active{{end}}">{{.Name}} <span>{{.Count}}</span></a>
-          {{end}}
-        </div>
-      </details>
-      {{end}}
       {{end}}
     </div>
 
