@@ -153,7 +153,24 @@
 
 /* === 2. Base & Accessibility === */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+::selection {
+  background: rgba(31, 110, 104, 0.18);
+  color: var(--title);
+}
+:root[data-theme="dark"] ::selection {
+  background: rgba(94, 169, 161, 0.28);
+  color: var(--title);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) ::selection {
+    background: rgba(94, 169, 161, 0.28);
+    color: var(--title);
+  }
+}
 
 body {
   margin: 0;
