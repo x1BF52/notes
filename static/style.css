@@ -663,17 +663,21 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .search-box input::placeholder { color: var(--meta); font-size: 0.85rem; }
 .search-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   border: none;
+  border-radius: 4px;
   background: none;
   color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 500;
   cursor: pointer;
-  padding: 6px 8px;
-  font-family: inherit;
-  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.14s ease, background 0.14s ease;
 }
-.search-submit:hover { color: var(--accent); }
+.search-submit .ui-ico { width: 15px; height: 15px; }
+.search-submit:hover { color: var(--accent); background: var(--accent-soft); }
 
 /* Compact segmented visibility switch */
 .vis-seg {
