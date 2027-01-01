@@ -331,6 +331,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   line-height: 1;
   transition: color 0.14s ease, background 0.14s ease;
 }
+.header-tools > .icon-btn:last-child { margin-right: -9px; }
 .icon-btn:hover { color: var(--title); background: var(--surface); }
 .theme-ico { width: 16px; height: 16px; display: none; }
 :root:not([data-theme]) .theme-ico-auto { display: block; }
@@ -674,9 +675,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  padding: 4px 6px;
-  margin: 0 -6px;
-  border-radius: 3px;
+  padding: 5px 10px;
+  margin: 0;
+  border-radius: 6px;
   color: var(--muted);
 }
 .tag-row:hover { color: var(--accent); background: var(--surface); }
@@ -843,7 +844,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   list-style: none;
   margin: 0;
   padding: 0 6px 0 0;
-  border-left: 1px solid var(--border);
   font-size: 0.825rem;
   max-height: calc(100vh - 132px);
   max-height: calc(100dvh - 132px);
@@ -860,12 +860,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .toc-list::-webkit-scrollbar-track { background: transparent; }
 .toc-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
 .toc-list::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
-.toc-list li { margin: 1px 0; line-height: 1.48; }
+.toc-list li { margin: 0; line-height: 1.48; }
 .toc-list a {
   display: block;
-  padding: 4px 8px 4px 12px;
-  margin-left: -1px;
-  border-left: 2px solid transparent;
+  padding: 5px 8px 5px 12px;
+  border-left: 2px solid var(--border);
   color: var(--meta);
   overflow-wrap: anywhere;
   transition: color 0.14s ease, border-color 0.14s ease;
@@ -964,7 +963,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 10px 6px 14px;
+  padding: 6px 12px 6px 16px;
   background: var(--code-head);
   border-bottom: 1px solid var(--code-bd);
   font-family: var(--mono);
