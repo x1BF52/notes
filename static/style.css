@@ -197,6 +197,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .inline-form { display: inline; margin: 0; }
+.ui-ico {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -469,6 +476,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .page-navigator a {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   min-height: 38px;
   padding: 0 10px;
   color: var(--muted);
@@ -787,7 +795,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .post-detail { min-width: 0; }
 
 .article-back { margin-bottom: 14px; font-size: 0.86rem; }
-.article-back a { color: var(--muted); }
+.article-back a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
 .article-back a:hover { color: var(--accent); }
 
 .article-header {
@@ -1133,7 +1146,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   margin-bottom: 18px;
   border-bottom: 1px solid var(--border);
 }
-.back-link { font-size: 0.88rem; color: var(--muted); }
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
 .back-link:hover { color: var(--title); }
 .editor-topbar-right {
   display: flex;
@@ -1201,7 +1220,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-family: inherit;
 }
 .tab-btn.active { color: var(--title); font-weight: 700; border-bottom-color: var(--title); }
-.tab-upload { color: var(--muted); }
+.tab-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
 .tab-upload:hover:not(:disabled) { color: var(--title); }
 .tab-upload:disabled { opacity: 0.55; cursor: wait; }
 .field textarea.is-dragover { border-color: var(--title); background: var(--surface); }

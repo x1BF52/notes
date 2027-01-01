@@ -121,7 +121,7 @@
               <div class="row-ops">
                 <a href="/edit/{{.Slug}}" class="op-primary">编辑</a>
                 <details class="row-menu">
-                  <summary aria-label="更多操作">⋯</summary>
+                  <summary aria-label="更多操作"><svg class="ui-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>
                   <div class="row-menu-pop">
                     <a href="/p/{{.Slug}}" class="menu-item">查看文章</a>
                     <button type="button" class="menu-item copy-link-btn" data-url="/p/{{.Slug}}">复制链接</button>
@@ -157,11 +157,11 @@
     {{if or .HasPrev .HasNext}}
     <ol class="page-navigator" aria-label="分页">
       {{if .HasPrev}}
-        <li class="prev"><a href="/admin?tab=posts{{if .Filter}}&filter={{.Filter}}{{end}}{{if .Query}}&q={{.Query}}{{end}}&page={{.PrevPage}}">← 上一页</a></li>
+        <li class="prev"><a href="/admin?tab=posts{{if .Filter}}&filter={{.Filter}}{{end}}{{if .Query}}&q={{.Query}}{{end}}&page={{.PrevPage}}"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>上一页</a></li>
       {{end}}
       <li class="current"><span>第 {{.Page}} 页</span></li>
       {{if .HasNext}}
-        <li class="next"><a href="/admin?tab=posts{{if .Filter}}&filter={{.Filter}}{{end}}{{if .Query}}&q={{.Query}}{{end}}&page={{.NextPage}}">下一页 →</a></li>
+        <li class="next"><a href="/admin?tab=posts{{if .Filter}}&filter={{.Filter}}{{end}}{{if .Query}}&q={{.Query}}{{end}}&page={{.NextPage}}">下一页<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></li>
       {{end}}
     </ol>
     {{end}}
