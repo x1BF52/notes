@@ -1160,7 +1160,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .markdown-body td.col-nowrap code {
   white-space: nowrap;
 }
-.markdown-body img { max-width: 100%; height: auto; border-radius: 6px; }
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
 .markdown-body figure.md-figure {
   margin: 1.55em 0;
   text-align: center;
