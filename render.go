@@ -57,7 +57,7 @@ func newUnicodeIDs() *unicodeIDs {
 		"tab-edit", "tab-preview", "preview-pane", "csrf-token", "save-status",
 		"btn-save-stay", "btn-upload-image", "btn-force-overwrite", "copy-draft-btn",
 		"draft-restore-bar", "btn-draft-restore", "btn-draft-discard", "image-file-input",
-		"batch-form", "batch-action", "batch-clear", "select-all", "selected-count",
+		"batch-form", "batch-action", "batch-clear", "batch-clear-desktop", "select-all", "select-all-mobile", "selected-count",
 		"admin-upload-btn", "admin-image-input", "admin-upload-status",
 		"email", "password", "current_password", "new_password", "confirm_password",
 		"site_title", "site_subtitle", "home_intro", "footer_text", "favicon_url", "page_size",

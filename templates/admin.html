@@ -57,11 +57,22 @@
       {{end}}
     </div>
   {{else}}
+    <!-- Mobile select-all strip (desktop uses thead checkbox) -->
+    <div class="mobile-select-bar">
+      <label class="mobile-select-label">
+        <input type="checkbox" id="select-all-mobile" aria-label="全选本页">
+        <span>全选本页（{{len .Posts}} 篇）</span>
+      </label>
+    </div>
+
     <!-- Detached batch form: checkboxes reference form="batch-form" (zero nested forms). Hidden until selection when JS enabled. -->
     <form id="batch-form" method="post" action="/admin/posts/batch" class="batch-bar">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <input type="hidden" name="next" value="{{.CurrentURL}}">
-      <span id="selected-count" class="batch-count">已选 0 篇</span>
+      <div class="batch-top">
+        <span id="selected-count" class="batch-count">已选 0 篇</span>
+        <button type="button" id="batch-clear" class="op-btn batch-clear-mobile">取消选择</button>
+      </div>
       <div class="batch-actions">
         <select name="action" id="batch-action" class="batch-select" aria-label="批量操作">
           <option value="">选择批量操作…</option>
@@ -72,7 +83,7 @@
           <option value="delete">删除所选…</option>
         </select>
         <button type="submit" class="btn btn-sm btn-primary">执行</button>
-        <button type="button" id="batch-clear" class="btn btn-sm">取消选择</button>
+        <button type="button" id="batch-clear-desktop" class="btn btn-sm batch-clear-desktop">取消选择</button>
       </div>
     </form>
 

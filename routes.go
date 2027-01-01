@@ -647,7 +647,7 @@ func (s *Server) handleNewSubmit(e *core.RequestEvent) error {
 	if strings.TrimSpace(e.Request.PostForm.Get("intent")) == "save" {
 		return e.Redirect(http.StatusSeeOther, "/edit/"+post.Slug+"?saved=1")
 	}
-	return e.Redirect(http.StatusSeeOther, "/p/"+post.Slug)
+	return e.Redirect(http.StatusSeeOther, "/p/"+post.Slug+"?saved=1")
 }
 
 func (s *Server) handleEditPage(e *core.RequestEvent) error {
@@ -791,7 +791,7 @@ func (s *Server) handleEditSubmit(e *core.RequestEvent) error {
 	if strings.TrimSpace(e.Request.PostForm.Get("intent")) == "save" || forceOverwrite {
 		return e.Redirect(http.StatusSeeOther, "/edit/"+post.Slug+"?saved=1")
 	}
-	return e.Redirect(http.StatusSeeOther, "/p/"+post.Slug)
+	return e.Redirect(http.StatusSeeOther, "/p/"+post.Slug+"?saved=1")
 }
 
 func friendlySaveError(err error) string {

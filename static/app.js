@@ -1,16 +1,40 @@
 (() => {
-  // 0. Clear pending editor submit draft once redirected to article page or ?saved=1
+  // 0. Clear pending editor submit draft ONLY on server-confirmed save (?saved=1), then clean URL
   const DRAFT_LAST_KEY = "notes-last-submit-draft-key";
-  try {
-    const isSavedLanding =
-      window.location.pathname.startsWith("/p/") ||
-      new URLSearchParams(window.location.search).get("saved") === "1";
-    if (isSavedLanding) {
+  const urlParams = new URLSearchParams(window.location.search);
+  const confirmedSaved = urlParams.get("saved") === "1";
+  if (confirmedSaved) {
+    try {
       const lastKey = sessionStorage.getItem(DRAFT_LAST_KEY);
       if (lastKey) sessionStorage.removeItem(lastKey);
       sessionStorage.removeItem(DRAFT_LAST_KEY);
+      sessionStorage.removeItem("notes-pending-draft:" + window.location.pathname);
+    } catch (_) {}
+    // Strip ?saved=1 cleanly on article pages so copied/shared URLs stay clean
+    if (window.location.pathname.startsWith("/p/") && window.history && typeof window.history.replaceState === "function") {
+      urlParams.delete("saved");
+      const nextQS = urlParams.toString();
+      const cleanURL = window.location.pathname + (nextQS ? "?" + nextQS : "") + window.location.hash;
+      try { window.history.replaceState(null, "", cleanURL); } catch (_) {}
     }
-  } catch (_) {}
+  }
+
+  // Shared clipboard helper with safe timer reset & failure feedback
+  const copyWithFeedback = async (btn, text, okText, failText) => {
+    if (!btn) return;
+    if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+    if (btn._copyTimer) clearTimeout(btn._copyTimer);
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = okText || "已复制";
+    } catch (_) {
+      btn.textContent = failText || "复制失败";
+    }
+    btn._copyTimer = setTimeout(() => {
+      btn.textContent = btn.dataset.origLabel;
+      btn._copyTimer = null;
+    }, 1400);
+  };
 
   // 1. Theme switcher: auto (system) -> light -> dark
   const root = document.documentElement;
@@ -49,7 +73,7 @@
     });
   }
 
-  // 1b. Reveal subtle header hairline only after page scrolls
+  // 1b. Deepen header hairline slightly after page scrolls
   const siteHeader = document.getElementById("header");
   if (siteHeader) {
     let hdrTick = false;
@@ -148,16 +172,9 @@
       btn.type = "button";
       btn.className = "copy-btn";
       btn.textContent = "复制";
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", () => {
         const text = (codeEl ? codeEl.innerText : pre.innerText) || pre.textContent || "";
-        try {
-          await navigator.clipboard.writeText(text);
-          btn.textContent = "已复制";
-          setTimeout(() => { btn.textContent = "复制"; }, 1400);
-        } catch (_) {
-          btn.textContent = "复制失败";
-          setTimeout(() => { btn.textContent = "复制"; }, 1400);
-        }
+        copyWithFeedback(btn, text, "已复制", "复制失败");
       });
 
       head.appendChild(label);
@@ -198,9 +215,11 @@
           const st = stats[idx];
           if (!st || len === 0) return;
           if (len > st.maxLen) st.maxLen = len;
-          // Single unbroken hash/token (e.g., 32-char MD5) or short label (<= 18 chars)
-          const isUnbrokenToken = !/\s/.test(text) && len <= 36;
-          if (!(len <= 18 || isUnbrokenToken)) {
+          // Only lock nowrap for pure ASCII unbroken tokens (MD5/hex/flags/versions) or very short labels (<= 10 chars)
+          // so Chinese prose columns wrap naturally instead of forcing horizontal scroll.
+          const isAsciiToken = /^[\x21-\x7e]{1,36}$/.test(text);
+          const isShortLabel = len <= 10;
+          if (!(isAsciiToken || isShortLabel)) {
             st.allCompact = false;
           }
           if (len > 40) {
@@ -233,8 +252,9 @@
     enhanceTables(el);
   });
 
-  // 4b. Desktop TOC active section highlight
+  // 4b. Desktop TOC active section highlight (skips work when hidden, handles bottom-of-page last item)
   const desktopToc = document.getElementById("desktop-toc");
+  const asideFixed = document.querySelector(".article-aside-fixed");
   if (desktopToc) {
     const links = Array.from(desktopToc.querySelectorAll("a[data-toc-id]"));
     const items = links
@@ -243,6 +263,7 @@
 
     if (items.length > 0) {
       let currentId = "";
+      const isTocVisible = () => !asideFixed || window.getComputedStyle(asideFixed).display !== "none";
       const setActive = (id) => {
         if (!id || id === currentId) return;
         currentId = id;
@@ -262,6 +283,12 @@
       };
 
       const updateOnScroll = () => {
+        if (!isTocVisible()) return;
+        const nearBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 24);
+        if (nearBottom) {
+          setActive(items[items.length - 1].el.id);
+          return;
+        }
         const offset = 110;
         let picked = items[0].el.id;
         for (const it of items) {
@@ -276,13 +303,14 @@
 
       let ticking = false;
       window.addEventListener("scroll", () => {
-        if (ticking) return;
+        if (ticking || !isTocVisible()) return;
         ticking = true;
         window.requestAnimationFrame(() => {
           updateOnScroll();
           ticking = false;
         });
       }, { passive: true });
+      window.addEventListener("resize", updateOnScroll, { passive: true });
       updateOnScroll();
     }
   }
@@ -296,13 +324,26 @@
     });
   });
 
-  // 5b. Admin row-menu exclusive open + outside click / ESC close + copy link
+  // 5b. Admin row-menu exclusive open + viewport flip-up + outside click / ESC close + copy link
   const rowMenus = Array.from(document.querySelectorAll("details.row-menu"));
   if (rowMenus.length > 0) {
     rowMenus.forEach((menu) => {
       menu.addEventListener("toggle", () => {
+        const pop = menu.querySelector(".row-menu-pop");
         if (menu.open) {
           rowMenus.forEach((other) => { if (other !== menu) other.open = false; });
+          if (pop) {
+            pop.classList.remove("open-up");
+            const summaryRect = menu.getBoundingClientRect();
+            const bottomGuard = document.body.classList.contains("has-batch-bar") ? 116 : 16;
+            const spaceBelow = window.innerHeight - summaryRect.bottom - bottomGuard;
+            const spaceAbove = summaryRect.top - 56;
+            if (spaceBelow < 185 && spaceAbove > spaceBelow) {
+              pop.classList.add("open-up");
+            }
+          }
+        } else if (pop) {
+          pop.classList.remove("open-up");
         }
       });
     });
@@ -317,28 +358,17 @@
   }
 
   document.querySelectorAll(".copy-link-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const rel = btn.getAttribute("data-url") || "";
-      const full = window.location.origin + rel;
-      try {
-        await navigator.clipboard.writeText(full);
-        const orig = btn.textContent;
-        btn.textContent = "已复制链接";
-        setTimeout(() => { btn.textContent = orig; }, 1200);
-      } catch (_) {}
+      copyWithFeedback(btn, window.location.origin + rel, "已复制链接", "复制失败");
     });
   });
 
   document.querySelectorAll(".copy-text-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const val = btn.getAttribute("data-copy-text") || "";
       if (!val) return;
-      try {
-        await navigator.clipboard.writeText(val);
-        const orig = btn.textContent;
-        btn.textContent = "已复制";
-        setTimeout(() => { btn.textContent = orig; }, 1200);
-      } catch (_) {}
+      copyWithFeedback(btn, val, "已复制", "复制失败");
     });
   });
 
@@ -390,34 +420,45 @@
 
   // 5c. Admin on-demand batch selection bar & safety confirms
   const selectAll = document.getElementById("select-all");
+  const selectAllMobile = document.getElementById("select-all-mobile");
   const batchForm = document.getElementById("batch-form");
   const batchAction = document.getElementById("batch-action");
-  const batchClear = document.getElementById("batch-clear");
+  const batchClears = [document.getElementById("batch-clear"), document.getElementById("batch-clear-desktop")].filter(Boolean);
   const countEl = document.getElementById("selected-count");
-  if (selectAll && batchForm) {
+  if ((selectAll || selectAllMobile) && batchForm) {
     const checks = Array.from(document.querySelectorAll(".row-check"));
+    const syncAllBoxes = (allChecked, partial) => {
+      [selectAll, selectAllMobile].forEach((el) => {
+        if (!el) return;
+        el.checked = allChecked;
+        el.indeterminate = partial;
+      });
+    };
     const syncCount = () => {
       const checked = checks.filter((c) => c.checked).length;
       if (countEl) countEl.textContent = "已选 " + checked + " 篇";
-      selectAll.checked = checks.length > 0 && checked === checks.length;
-      selectAll.indeterminate = checked > 0 && checked < checks.length;
+      syncAllBoxes(checks.length > 0 && checked === checks.length, checked > 0 && checked < checks.length);
       batchForm.classList.toggle("is-hidden", checked === 0);
       document.body.classList.toggle("has-batch-bar", checked > 0);
       if (checked === 0 && batchAction) {
         batchAction.value = "";
       }
     };
-    selectAll.addEventListener("change", () => {
-      checks.forEach((c) => { c.checked = selectAll.checked; });
-      syncCount();
+    [selectAll, selectAllMobile].forEach((el) => {
+      if (!el) return;
+      el.addEventListener("change", () => {
+        const next = el.checked;
+        checks.forEach((c) => { c.checked = next; });
+        syncCount();
+      });
     });
     checks.forEach((c) => c.addEventListener("change", syncCount));
-    if (batchClear) {
-      batchClear.addEventListener("click", () => {
+    batchClears.forEach((btn) => {
+      btn.addEventListener("click", () => {
         checks.forEach((c) => { c.checked = false; });
         syncCount();
       });
-    }
+    });
     syncCount();
 
     batchForm.addEventListener("submit", (e) => {
@@ -511,20 +552,22 @@
   const saveStayBtn = document.getElementById("btn-save-stay");
   const copyDraftBtn = document.getElementById("copy-draft-btn");
   const titleInput = document.getElementById("title");
+  const slugInput = document.getElementById("slug");
+  const tagsInput = document.getElementById("tags");
+  const summaryInput = document.getElementById("summary");
+  const pinnedInput = form.querySelector('input[name="pinned"]');
+  const visInputs = Array.from(form.querySelectorAll('input[name="visibility"]'));
   const draftBar = document.getElementById("draft-restore-bar");
   const draftRestoreBtn = document.getElementById("btn-draft-restore");
   const draftDiscardBtn = document.getElementById("btn-draft-discard");
   const draftKey = "notes-pending-draft:" + window.location.pathname;
 
-  // Clear pending submit backup once the server confirms a save (?saved=1)
-  if (new URLSearchParams(window.location.search).get("saved") === "1") {
-    try {
-      sessionStorage.removeItem(draftKey);
-      const lastKey = sessionStorage.getItem(DRAFT_LAST_KEY);
-      if (lastKey) sessionStorage.removeItem(lastKey);
-      sessionStorage.removeItem(DRAFT_LAST_KEY);
-    } catch (_) {}
-  } else if (draftBar && draftRestoreBtn && draftDiscardBtn) {
+  const getVisValue = () => {
+    const c = visInputs.find((r) => r.checked);
+    return c ? c.value : "private";
+  };
+
+  if (!confirmedSaved && draftBar && draftRestoreBtn && draftDiscardBtn) {
     try {
       const rawDraft = sessionStorage.getItem(draftKey);
       if (rawDraft) {
@@ -532,13 +575,25 @@
         const freshEnough = !savedDraft || !savedDraft.ts || (Date.now() - savedDraft.ts) < 24 * 60 * 60 * 1000;
         const differs = freshEnough && savedDraft && (
           (typeof savedDraft.content === "string" && savedDraft.content !== textarea.value) ||
-          (titleInput && typeof savedDraft.title === "string" && savedDraft.title !== titleInput.value)
+          (titleInput && typeof savedDraft.title === "string" && savedDraft.title !== titleInput.value) ||
+          (tagsInput && typeof savedDraft.tags === "string" && savedDraft.tags !== tagsInput.value) ||
+          (slugInput && typeof savedDraft.slug === "string" && savedDraft.slug !== slugInput.value) ||
+          (summaryInput && typeof savedDraft.summary === "string" && savedDraft.summary !== summaryInput.value) ||
+          (typeof savedDraft.visibility === "string" && savedDraft.visibility !== getVisValue()) ||
+          (pinnedInput && typeof savedDraft.pinned === "boolean" && savedDraft.pinned !== pinnedInput.checked)
         );
         if (differs) {
           draftBar.hidden = false;
           draftRestoreBtn.addEventListener("click", () => {
             if (titleInput && typeof savedDraft.title === "string") titleInput.value = savedDraft.title;
             if (typeof savedDraft.content === "string") textarea.value = savedDraft.content;
+            if (tagsInput && typeof savedDraft.tags === "string") tagsInput.value = savedDraft.tags;
+            if (slugInput && typeof savedDraft.slug === "string") slugInput.value = savedDraft.slug;
+            if (summaryInput && typeof savedDraft.summary === "string") summaryInput.value = savedDraft.summary;
+            if (typeof savedDraft.visibility === "string") {
+              visInputs.forEach((r) => { r.checked = (r.value === savedDraft.visibility); });
+            }
+            if (pinnedInput && typeof savedDraft.pinned === "boolean") pinnedInput.checked = savedDraft.pinned;
             dirty = true;
             draftBar.hidden = true;
             if (saveStatus) {
@@ -573,10 +628,15 @@
       window.alert("图片正在上传中，请等待上传完成后再保存。");
       return;
     }
-    // Stash draft in tab-scoped sessionStorage so a failed/413/expired submit can be recovered via Back.
+    // Stash complete draft in tab-scoped sessionStorage so a failed/413/expired submit can be recovered via Back.
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({
         title: titleInput ? titleInput.value : "",
+        slug: slugInput ? slugInput.value : "",
+        tags: tagsInput ? tagsInput.value : "",
+        summary: summaryInput ? summaryInput.value : "",
+        visibility: getVisValue(),
+        pinned: pinnedInput ? pinnedInput.checked : false,
         content: textarea.value,
         ts: Date.now()
       }));
@@ -615,12 +675,8 @@
   });
 
   if (copyDraftBtn) {
-    copyDraftBtn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(textarea.value);
-        copyDraftBtn.textContent = "已复制正文";
-        setTimeout(() => { copyDraftBtn.textContent = "复制我的正文"; }, 1600);
-      } catch (_) {}
+    copyDraftBtn.addEventListener("click", () => {
+      copyWithFeedback(copyDraftBtn, textarea.value, "已复制正文", "复制失败");
     });
   }
 
@@ -752,7 +808,14 @@
     };
 
     uploadBtn.addEventListener("click", () => {
-      if (!uploading) fileInput.click();
+      if (uploading) return;
+      // Switch back to Markdown edit mode if currently in preview so inserted image is visible immediately
+      const editTab = document.getElementById("tab-edit");
+      if (editTab && !editTab.classList.contains("active")) {
+        editTab.click();
+      }
+      fileInput.value = "";
+      fileInput.click();
     });
     fileInput.addEventListener("change", () => {
       if (fileInput.files && fileInput.files[0]) {
@@ -815,7 +878,9 @@
       }
       previewScroll = previewPane.scrollTop;
       tabEdit.classList.add("active");
+      tabEdit.setAttribute("aria-selected", "true");
       tabPreview.classList.remove("active");
+      tabPreview.setAttribute("aria-selected", "false");
       textarea.hidden = false;
       previewPane.hidden = true;
       textarea.scrollTop = editScroll;
@@ -825,7 +890,9 @@
       if (tabPreview.classList.contains("active")) return;
       editScroll = textarea.scrollTop;
       tabPreview.classList.add("active");
+      tabPreview.setAttribute("aria-selected", "true");
       tabEdit.classList.remove("active");
+      tabEdit.setAttribute("aria-selected", "false");
       textarea.hidden = true;
       previewPane.hidden = false;
 
