@@ -19,47 +19,130 @@ import (
 )
 
 const (
-	siteConfigKeyTitle    = "site_title"
-	siteConfigKeySubtitle = "site_subtitle"
+	siteConfigKeyTitle      = "site_title"
+	siteConfigKeySubtitle   = "site_subtitle"
+	siteConfigKeyHomeIntro  = "home_intro"
+	siteConfigKeyFooterText = "footer_text"
+	siteConfigKeyFaviconURL = "favicon_url"
+	siteConfigKeyPageSize   = "page_size"
+
+	defaultHomePageSize = 20
+	minHomePageSize     = 5
+	maxHomePageSize     = 50
 )
 
-func (s *Server) siteMeta() (string, string) {
-	s.metaMu.RLock()
-	defer s.metaMu.RUnlock()
-	title := s.siteTitle
-	if title == "" {
-		title = s.cfg.SiteTitle
-	}
-	return title, s.siteSubtitle
+type SiteSettings struct {
+	Title      string
+	Subtitle   string
+	HomeIntro  string
+	FooterText string
+	FaviconURL string
+	PageSize   int
 }
 
-func (s *Server) setSiteMetaInMemory(title, subtitle string) {
+func normalizeFaviconURL(raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return "", nil
+	}
+	if len(u) > 300 || strings.ContainsAny(u, " \t\r\n<>\"'") {
+		return "", errors.New("站点图标地址格式无效（最多 300 字符，不能含空白或引号）")
+	}
+	if strings.HasPrefix(u, "/static/") && !strings.Contains(u, "..") {
+		return u, nil
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
+		return "", errors.New("站点图标地址仅支持 https:// 链接或站内 /static/... 路径")
+	}
+	return u, nil
+}
+
+func (s *Server) siteSettings() SiteSettings {
+	s.metaMu.RLock()
+	st := s.siteCfg
+	s.metaMu.RUnlock()
+	if st.Title == "" {
+		st.Title = s.cfg.SiteTitle
+	}
+	if st.PageSize < minHomePageSize || st.PageSize > maxHomePageSize {
+		st.PageSize = defaultHomePageSize
+	}
+	return st
+}
+
+func (s *Server) siteMeta() (string, string) {
+	st := s.siteSettings()
+	return st.Title, st.Subtitle
+}
+
+func (s *Server) setSiteSettingsInMemory(st SiteSettings) {
+	if st.PageSize < minHomePageSize || st.PageSize > maxHomePageSize {
+		st.PageSize = defaultHomePageSize
+	}
 	s.metaMu.Lock()
-	defer s.metaMu.Unlock()
-	s.siteTitle = title
-	s.siteSubtitle = subtitle
+	s.siteCfg = st
+	s.metaMu.Unlock()
+}
+
+func findSiteConfigValue(app core.App, key string) (string, bool, error) {
+	rec, err := app.FindFirstRecordByFilter(siteConfigCollectionName, "key = {:k}", dbx.Params{"k": key})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if rec == nil {
+		return "", false, nil
+	}
+	return strings.TrimSpace(rec.GetString("value")), true, nil
 }
 
 func (s *Server) loadSiteMeta(app core.App) error {
-	title := s.cfg.SiteTitle
-	subtitle := s.cfg.SiteSubtitle
-
-	if rec, err := app.FindFirstRecordByFilter(siteConfigCollectionName, "key = {:k}", dbx.Params{"k": siteConfigKeyTitle}); err == nil && rec != nil {
-		if v := strings.TrimSpace(rec.GetString("value")); v != "" {
-			title = v
-		}
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+	st := SiteSettings{
+		Title:    s.cfg.SiteTitle,
+		Subtitle: s.cfg.SiteSubtitle,
+		PageSize: defaultHomePageSize,
 	}
 
-	if rec, err := app.FindFirstRecordByFilter(siteConfigCollectionName, "key = {:k}", dbx.Params{"k": siteConfigKeySubtitle}); err == nil && rec != nil {
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeyTitle); err != nil {
+		return err
+	} else if ok && v != "" {
+		st.Title = v
+	}
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeySubtitle); err != nil {
+		return err
+	} else if ok {
 		// Honor explicit empty subtitle saved via /admin.
-		subtitle = strings.TrimSpace(rec.GetString("value"))
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		st.Subtitle = v
+	}
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeyHomeIntro); err != nil {
 		return err
+	} else if ok {
+		st.HomeIntro = v
+	}
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeyFooterText); err != nil {
+		return err
+	} else if ok {
+		st.FooterText = v
+	}
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeyFaviconURL); err != nil {
+		return err
+	} else if ok {
+		if clean, err := normalizeFaviconURL(v); err == nil {
+			st.FaviconURL = clean
+		}
+	}
+	if v, ok, err := findSiteConfigValue(app, siteConfigKeyPageSize); err != nil {
+		return err
+	} else if ok {
+		if n, err := strconv.Atoi(v); err == nil && n >= minHomePageSize && n <= maxHomePageSize {
+			st.PageSize = n
+		}
 	}
 
-	s.setSiteMetaInMemory(title, subtitle)
+	s.setSiteSettingsInMemory(st)
 	return nil
 }
 
@@ -81,31 +164,70 @@ func upsertSiteConfig(app core.App, key, value string) error {
 }
 
 func (s *Server) saveSiteMeta(app core.App, title, subtitle string) error {
-	title = strings.TrimSpace(title)
-	subtitle = strings.TrimSpace(subtitle)
-	if title == "" {
+	cur := s.siteSettings()
+	cur.Title = title
+	cur.Subtitle = subtitle
+	return s.saveSiteSettings(app, cur)
+}
+
+func (s *Server) saveSiteSettings(app core.App, in SiteSettings) error {
+	st := SiteSettings{
+		Title:      strings.TrimSpace(in.Title),
+		Subtitle:   strings.TrimSpace(in.Subtitle),
+		HomeIntro:  strings.TrimSpace(strings.ReplaceAll(in.HomeIntro, "\r\n", "\n")),
+		FooterText: strings.TrimSpace(strings.ReplaceAll(in.FooterText, "\r\n", " ")),
+		PageSize:   in.PageSize,
+	}
+	if st.Title == "" {
 		return errors.New("站点标题不能为空")
 	}
-	if len([]rune(title)) > 100 {
+	if len([]rune(st.Title)) > 100 {
 		return errors.New("站点标题最多 100 个字符")
 	}
-	if len([]rune(subtitle)) > 200 {
+	if len([]rune(st.Subtitle)) > 200 {
 		return errors.New("副标题最多 200 个字符")
+	}
+	if len([]rune(st.HomeIntro)) > 500 {
+		return errors.New("首页简介最多 500 个字符")
+	}
+	if len([]rune(st.FooterText)) > 200 {
+		return errors.New("页脚文案最多 200 个字符")
+	}
+	fav, err := normalizeFaviconURL(in.FaviconURL)
+	if err != nil {
+		return err
+	}
+	st.FaviconURL = fav
+	if st.PageSize == 0 {
+		st.PageSize = defaultHomePageSize
+	}
+	if st.PageSize < minHomePageSize || st.PageSize > maxHomePageSize {
+		return fmt.Errorf("每页文章条数须在 %d 到 %d 之间", minHomePageSize, maxHomePageSize)
 	}
 
 	s.metaSaveMu.Lock()
 	defer s.metaSaveMu.Unlock()
 
-	err := app.RunInTransaction(func(txApp core.App) error {
-		if err := upsertSiteConfig(txApp, siteConfigKeyTitle, title); err != nil {
-			return err
+	err = app.RunInTransaction(func(txApp core.App) error {
+		pairs := [][2]string{
+			{siteConfigKeyTitle, st.Title},
+			{siteConfigKeySubtitle, st.Subtitle},
+			{siteConfigKeyHomeIntro, st.HomeIntro},
+			{siteConfigKeyFooterText, st.FooterText},
+			{siteConfigKeyFaviconURL, st.FaviconURL},
+			{siteConfigKeyPageSize, strconv.Itoa(st.PageSize)},
 		}
-		return upsertSiteConfig(txApp, siteConfigKeySubtitle, subtitle)
+		for _, kv := range pairs {
+			if err := upsertSiteConfig(txApp, kv[0], kv[1]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	s.setSiteMetaInMemory(title, subtitle)
+	s.setSiteSettingsInMemory(st)
 	return nil
 }
 
@@ -194,21 +316,24 @@ func listBackups(app core.App) ([]backupItem, error) {
 }
 
 var adminNoticeMessages = map[string]string{
-	"batch_public":   "已将所选文章设为公开。",
-	"batch_private":  "已将所选文章转为私密。",
-	"batch_pin":      "已置顶所选文章。",
-	"batch_unpin":    "已取消所选文章置顶。",
-	"batch_delete":   "已删除所选文章。",
-	"batch_empty":    "未选中任何文章。",
-	"settings_saved": "站点标题与副标题已更新并生效。",
-	"backup_created": "数据库快照备份已生成。",
-	"backup_deleted": "备份文件已删除。",
-	"post_deleted":   "文章已删除。",
+	"batch_public":    "已将所选文章设为公开。",
+	"batch_private":   "已将所选文章转为私密。",
+	"batch_pin":       "已置顶所选文章。",
+	"batch_unpin":     "已取消所选文章置顶。",
+	"batch_delete":    "已删除所选文章。",
+	"batch_empty":     "未选中任何文章。",
+	"settings_saved":  "站点设置已保存并立即生效。",
+	"password_saved":  "站长密码已更新，其余设备旧会话已自动失效。",
+	"image_deleted":   "已从 NodeImage 公开图床删除该图片。",
+	"backup_created":  "数据库快照备份已生成。",
+	"backup_deleted":  "备份文件已删除。",
+	"post_deleted":    "文章已删除。",
 }
 
 var adminErrorMessages = map[string]string{
-	"backup_busy":   "已有备份任务正在进行，请稍候重试。",
-	"backup_failed": "创建备份失败，请检查服务器磁盘空间或日志。",
+	"backup_busy":         "已有备份任务正在进行，请稍候重试。",
+	"backup_failed":       "创建备份失败，请检查服务器磁盘空间或日志。",
+	"image_delete_failed": "删除图床图片失败，请稍后重试。",
 }
 
 type adminView struct {
@@ -228,13 +353,19 @@ type adminView struct {
 	BackupCron      string
 	BackupMaxKeep   int
 	AgentTokenCount int
+	ImageUploadOn   bool
+	Images          []nodeImageListItem
 	FormTitle       string
 	FormSubtitle    string
+	FormHomeIntro   string
+	FormFooterText  string
+	FormFaviconURL  string
+	FormPageSize    int
 }
 
 func (s *Server) handleAdminPage(e *core.RequestEvent) error {
-	siteTitle, _ := s.siteMeta()
-	base, owner, _ := s.baseData(e, "管理后台 · "+siteTitle)
+	st := s.siteSettings()
+	base, owner, _ := s.baseData(e, "管理后台 · "+st.Title)
 	base.ContainerClass = "container-admin"
 	base.ActiveNav = "admin"
 	if owner == nil {
@@ -243,7 +374,7 @@ func (s *Server) handleAdminPage(e *core.RequestEvent) error {
 
 	tab := strings.TrimSpace(e.Request.URL.Query().Get("tab"))
 	switch tab {
-	case "settings", "backups":
+	case "settings", "images", "backups":
 	default:
 		tab = "posts"
 	}
@@ -272,8 +403,13 @@ func (s *Server) handleAdminPage(e *core.RequestEvent) error {
 		BackupCron:      e.App.Settings().Backups.Cron,
 		BackupMaxKeep:   e.App.Settings().Backups.CronMaxKeep,
 		AgentTokenCount: len(s.cfg.AgentHashes),
-		FormTitle:       base.SiteTitle,
-		FormSubtitle:    base.SiteSubtitle,
+		ImageUploadOn:   s.cfg.NodeImageAPIKey != "",
+		FormTitle:       st.Title,
+		FormSubtitle:    st.Subtitle,
+		FormHomeIntro:   st.HomeIntro,
+		FormFooterText:  st.FooterText,
+		FormFaviconURL:  st.FaviconURL,
+		FormPageSize:    st.PageSize,
 	}
 
 	switch tab {
@@ -364,6 +500,16 @@ func (s *Server) handleAdminPage(e *core.RequestEvent) error {
 		view.HasPrev = page > 1
 		view.HasNext = res.HasMore && offset+pageSize <= maxListOffset
 
+	case "images":
+		if s.cfg.NodeImageAPIKey != "" {
+			imgs, err := s.listNodeImages(e.Request.Context())
+			if err != nil {
+				view.Error = "获取公开图床列表失败：" + err.Error()
+			} else {
+				view.Images = imgs
+			}
+		}
+
 	case "backups":
 		backups, err := listBackups(e.App)
 		if err != nil {
@@ -444,8 +590,70 @@ func (s *Server) handleAdminBatch(e *core.RequestEvent) error {
 }
 
 func (s *Server) handleAdminSettings(e *core.RequestEvent) error {
-	siteTitle, _ := s.siteMeta()
-	base, owner, cookieVal := s.baseData(e, "管理后台 · "+siteTitle)
+	st := s.siteSettings()
+	base, owner, cookieVal := s.baseData(e, "管理后台 · "+st.Title)
+	base.ContainerClass = "container-admin"
+	base.ActiveNav = "admin"
+	if owner == nil {
+		return s.textResp(e, http.StatusUnauthorized, "unauthorized", true)
+	}
+	if code, err := parseLimitedForm(e, 32<<10); err != nil {
+		return s.textResp(e, code, err.Error(), true)
+	}
+	if !s.cfg.verifyCSRFForm(e.Request, cookieVal) {
+		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
+	}
+
+	pageSize, psErr := strconv.Atoi(strings.TrimSpace(e.Request.PostForm.Get("page_size")))
+	if strings.TrimSpace(e.Request.PostForm.Get("page_size")) == "" {
+		pageSize = st.PageSize
+		psErr = nil
+	}
+	in := SiteSettings{
+		Title:      e.Request.PostForm.Get("site_title"),
+		Subtitle:   e.Request.PostForm.Get("site_subtitle"),
+		HomeIntro:  e.Request.PostForm.Get("home_intro"),
+		FooterText: e.Request.PostForm.Get("footer_text"),
+		FaviconURL: e.Request.PostForm.Get("favicon_url"),
+		PageSize:   pageSize,
+	}
+
+	var saveErr error
+	if psErr != nil {
+		saveErr = fmt.Errorf("每页文章条数须为 %d 到 %d 之间的整数", minHomePageSize, maxHomePageSize)
+	} else {
+		saveErr = s.saveSiteSettings(e.App, in)
+	}
+	if saveErr != nil {
+		stats, _ := getPostStats(e.App)
+		base.Error = saveErr.Error()
+		formPS := in.PageSize
+		if formPS <= 0 {
+			formPS = st.PageSize
+		}
+		return s.renderPage(e, http.StatusBadRequest, "admin.html", adminView{
+			baseView:        base,
+			ActiveTab:       "settings",
+			CurrentURL:      "/admin?tab=settings",
+			Stats:           stats,
+			BackupCron:      e.App.Settings().Backups.Cron,
+			BackupMaxKeep:   e.App.Settings().Backups.CronMaxKeep,
+			AgentTokenCount: len(s.cfg.AgentHashes),
+			ImageUploadOn:   s.cfg.NodeImageAPIKey != "",
+			FormTitle:       strings.TrimSpace(in.Title),
+			FormSubtitle:    strings.TrimSpace(in.Subtitle),
+			FormHomeIntro:   strings.TrimSpace(in.HomeIntro),
+			FormFooterText:  strings.TrimSpace(in.FooterText),
+			FormFaviconURL:  strings.TrimSpace(in.FaviconURL),
+			FormPageSize:    formPS,
+		}, true)
+	}
+	return e.Redirect(http.StatusSeeOther, "/admin?tab=settings&msg=settings_saved")
+}
+
+func (s *Server) handleAdminPassword(e *core.RequestEvent) error {
+	st := s.siteSettings()
+	base, owner, cookieVal := s.baseData(e, "管理后台 · "+st.Title)
 	base.ContainerClass = "container-admin"
 	base.ActiveNav = "admin"
 	if owner == nil {
@@ -458,12 +666,14 @@ func (s *Server) handleAdminSettings(e *core.RequestEvent) error {
 		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
 	}
 
-	title := e.Request.PostForm.Get("site_title")
-	subtitle := e.Request.PostForm.Get("site_subtitle")
-	if err := s.saveSiteMeta(e.App, title, subtitle); err != nil {
+	curPass := e.Request.PostForm.Get("current_password")
+	newPass := e.Request.PostForm.Get("new_password")
+	confirmPass := e.Request.PostForm.Get("confirm_password")
+
+	renderErr := func(status int, msg string) error {
 		stats, _ := getPostStats(e.App)
-		base.Error = err.Error()
-		return s.renderPage(e, http.StatusBadRequest, "admin.html", adminView{
+		base.Error = msg
+		return s.renderPage(e, status, "admin.html", adminView{
 			baseView:        base,
 			ActiveTab:       "settings",
 			CurrentURL:      "/admin?tab=settings",
@@ -471,11 +681,65 @@ func (s *Server) handleAdminSettings(e *core.RequestEvent) error {
 			BackupCron:      e.App.Settings().Backups.Cron,
 			BackupMaxKeep:   e.App.Settings().Backups.CronMaxKeep,
 			AgentTokenCount: len(s.cfg.AgentHashes),
-			FormTitle:       strings.TrimSpace(title),
-			FormSubtitle:    strings.TrimSpace(subtitle),
+			ImageUploadOn:   s.cfg.NodeImageAPIKey != "",
+			FormTitle:       st.Title,
+			FormSubtitle:    st.Subtitle,
+			FormHomeIntro:   st.HomeIntro,
+			FormFooterText:  st.FooterText,
+			FormFaviconURL:  st.FaviconURL,
+			FormPageSize:    st.PageSize,
 		}, true)
 	}
-	return e.Redirect(http.StatusSeeOther, "/admin?tab=settings&msg=settings_saved")
+
+	if curPass == "" || !owner.ValidatePassword(curPass) {
+		return renderErr(http.StatusBadRequest, "当前密码不正确。")
+	}
+	if len(newPass) < 8 || len(newPass) > 128 {
+		return renderErr(http.StatusBadRequest, "新密码长度须为 8 到 128 个字符。")
+	}
+	if newPass != confirmPass {
+		return renderErr(http.StatusBadRequest, "两次输入的新密码不一致。")
+	}
+	if newPass == curPass {
+		return renderErr(http.StatusBadRequest, "新密码不能与当前密码相同。")
+	}
+
+	owner.Set("password", newPass)
+	owner.RefreshTokenKey()
+	if err := e.App.Save(owner); err != nil {
+		return renderErr(http.StatusInternalServerError, "保存新密码失败，请稍后重试。")
+	}
+	freshToken, err := owner.NewAuthToken()
+	if err != nil {
+		s.cfg.clearOwnerCookie(e)
+		return e.Redirect(http.StatusSeeOther, "/login?next=/admin")
+	}
+	s.cfg.setOwnerCookie(e, freshToken)
+	return e.Redirect(http.StatusSeeOther, "/admin?tab=settings&msg=password_saved")
+}
+
+func (s *Server) handleAdminImageDelete(e *core.RequestEvent) error {
+	owner, cookieVal := s.cfg.currentOwner(e)
+	if owner == nil {
+		return s.textResp(e, http.StatusUnauthorized, "unauthorized", true)
+	}
+	if code, err := parseLimitedForm(e, 16<<10); err != nil {
+		return s.textResp(e, code, err.Error(), true)
+	}
+	if !s.cfg.verifyCSRFForm(e.Request, cookieVal) {
+		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
+	}
+	if s.cfg.NodeImageAPIKey == "" {
+		return s.textResp(e, http.StatusNotFound, "image hosting not configured", true)
+	}
+	imgID := strings.TrimSpace(e.Request.PathValue("id"))
+	if !nodeImageIDRe.MatchString(imgID) {
+		return s.textResp(e, http.StatusBadRequest, "invalid image id", true)
+	}
+	if err := s.deleteNodeImage(e.Request.Context(), imgID); err != nil {
+		return e.Redirect(http.StatusSeeOther, "/admin?tab=images&err=image_delete_failed")
+	}
+	return e.Redirect(http.StatusSeeOther, "/admin?tab=images&msg=image_deleted")
 }
 
 func (s *Server) handleAdminBackupCreate(e *core.RequestEvent) error {

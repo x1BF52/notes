@@ -25,8 +25,7 @@ type Server struct {
 	cfg             *Config
 	metaMu          sync.RWMutex
 	metaSaveMu      sync.Mutex
-	siteTitle       string
-	siteSubtitle    string
+	siteCfg         SiteSettings
 	assetVer        string
 	renderer        *Renderer
 	templates       map[string]*template.Template
@@ -36,6 +35,7 @@ type Server struct {
 	exportSem       chan struct{}
 	backupSem       chan struct{}
 	uploadSem       chan struct{}
+	imageAPIBase    string
 	imageUploadURL  string
 	imageHTTPClient *http.Client
 }
@@ -69,18 +69,21 @@ func newServer(cfg *Config, tmplFS, staticFS fs.FS) (*Server, error) {
 		return nil, fmt.Errorf("static sub fs: %w", err)
 	}
 	return &Server{
-		cfg:          cfg,
-		siteTitle:    cfg.SiteTitle,
-		siteSubtitle: cfg.SiteSubtitle,
-		assetVer:     computeAssetVersion(subStatic),
-		renderer:     newRenderer(),
-		templates:    tmpls,
-		staticFS:     subStatic,
-		loginLim:     newLoginLimiter(10, 5*time.Minute),
-		searchSem:    make(chan struct{}, 2),
-		exportSem:    make(chan struct{}, 1),
-		backupSem:    make(chan struct{}, 1),
-		uploadSem:    make(chan struct{}, 1),
+		cfg: cfg,
+		siteCfg: SiteSettings{
+			Title:    cfg.SiteTitle,
+			Subtitle: cfg.SiteSubtitle,
+			PageSize: defaultHomePageSize,
+		},
+		assetVer:  computeAssetVersion(subStatic),
+		renderer:  newRenderer(),
+		templates: tmpls,
+		staticFS:  subStatic,
+		loginLim:  newLoginLimiter(10, 5*time.Minute),
+		searchSem: make(chan struct{}, 2),
+		exportSem: make(chan struct{}, 1),
+		backupSem: make(chan struct{}, 1),
+		uploadSem: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -105,6 +108,8 @@ func (s *Server) registerRoutes(se *core.ServeEvent) {
 	r.GET("/admin", s.handleAdminPage).Bind(skipLog)
 	r.POST("/admin/posts/batch", s.handleAdminBatch)
 	r.POST("/admin/settings", s.handleAdminSettings)
+	r.POST("/admin/password", s.handleAdminPassword)
+	r.POST("/admin/images/delete/{id}", s.handleAdminImageDelete)
 	r.POST("/admin/backups/create", s.handleAdminBackupCreate)
 	r.GET("/admin/backups/download/{name}", s.handleAdminBackupDownload)
 	r.POST("/admin/backups/delete/{name}", s.handleAdminBackupDelete)
@@ -131,6 +136,9 @@ func (s *Server) registerRoutes(se *core.ServeEvent) {
 type baseView struct {
 	SiteTitle      string
 	SiteSubtitle   string
+	HomeIntroHTML  template.HTML
+	FooterHTML     template.HTML
+	FaviconURL     string
 	PageTitle      string
 	AssetVer       string
 	ContainerClass string
@@ -168,13 +176,16 @@ func (s *Server) renderPage(e *core.RequestEvent, status int, page string, data 
 
 func (s *Server) baseData(e *core.RequestEvent, pageTitle string) (baseView, *core.Record, string) {
 	owner, cookieVal := s.cfg.currentOwner(e)
-	siteTitle, siteSubtitle := s.siteMeta()
+	st := s.siteSettings()
 	v := baseView{
-		SiteTitle:    siteTitle,
-		SiteSubtitle: siteSubtitle,
-		PageTitle:    pageTitle,
-		AssetVer:     s.assetVer,
-		IsOwner:      owner != nil,
+		SiteTitle:     st.Title,
+		SiteSubtitle:  st.Subtitle,
+		HomeIntroHTML: renderSimpleInlineLinks(st.HomeIntro, true),
+		FooterHTML:    renderSimpleInlineLinks(st.FooterText, false),
+		FaviconURL:    st.FaviconURL,
+		PageTitle:     pageTitle,
+		AssetVer:      s.assetVer,
+		IsOwner:       owner != nil,
 	}
 	if owner != nil {
 		v.OwnerEmail = owner.GetString("email")
@@ -304,8 +315,8 @@ func (s *Server) handleRobots(e *core.RequestEvent) error {
 }
 
 func (s *Server) handleIndex(e *core.RequestEvent) error {
-	siteTitle, _ := s.siteMeta()
-	base, owner, _ := s.baseData(e, siteTitle)
+	st := s.siteSettings()
+	base, owner, _ := s.baseData(e, st.Title)
 	base.ActiveNav = "home"
 	q := truncateRunes(strings.TrimSpace(e.Request.URL.Query().Get("q")), maxQueryRunes)
 	tag := truncateRunes(strings.TrimSpace(e.Request.URL.Query().Get("tag")), maxTagRunes)
@@ -315,7 +326,10 @@ func (s *Server) handleIndex(e *core.RequestEvent) error {
 	} else if vis != "public" && vis != "private" {
 		vis = ""
 	}
-	const pageSize = 30
+	pageSize := st.PageSize
+	if pageSize < minHomePageSize || pageSize > maxHomePageSize {
+		pageSize = defaultHomePageSize
+	}
 	maxPage := maxListOffset/pageSize + 1
 	page, _ := strconv.Atoi(e.Request.URL.Query().Get("page"))
 	if page < 1 {

@@ -619,3 +619,115 @@ func TestImageFigureCaptionsAndFiltering(t *testing.T) {
 		t.Fatalf("expected escaped caption text, got:\n%s", s)
 	}
 }
+
+func TestExtendedSiteSettingsAndInlineLinks(t *testing.T) {
+	app := newTestApp(t)
+
+	cfg := &Config{SiteTitle: "Init", SiteSubtitle: "Sub"}
+	srv, err := newServer(cfg, templatesFS, staticFS)
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	if err := srv.loadSiteMeta(app); err != nil {
+		t.Fatalf("loadSiteMeta: %v", err)
+	}
+
+	// Reject unsafe favicon schemes and out-of-range page size
+	if err := srv.saveSiteSettings(app, SiteSettings{Title: "Blog", FaviconURL: "javascript:alert(1)", PageSize: 20}); err == nil {
+		t.Fatalf("expected javascript: favicon to be rejected")
+	}
+	if err := srv.saveSiteSettings(app, SiteSettings{Title: "Blog", FaviconURL: "http://insecure.example/a.ico", PageSize: 20}); err == nil {
+		t.Fatalf("expected http:// favicon to be rejected")
+	}
+	if err := srv.saveSiteSettings(app, SiteSettings{Title: "Blog", PageSize: 3}); err == nil {
+		t.Fatalf("expected page size < 5 to be rejected")
+	}
+	if err := srv.saveSiteSettings(app, SiteSettings{Title: "Blog", PageSize: 99}); err == nil {
+		t.Fatalf("expected page size > 50 to be rejected")
+	}
+
+	// Valid settings roundtrip across restart
+	want := SiteSettings{
+		Title:      "MyTech",
+		Subtitle:   "Notes",
+		HomeIntro:  "折腾硬件与逆向。\n查看 [GitHub](https://github.com/example)",
+		FooterText: "© 2027 MyTech · [联系](mailto:i@example.com)",
+		FaviconURL: "https://cdn.example.com/fav.png",
+		PageSize:   15,
+	}
+	if err := srv.saveSiteSettings(app, want); err != nil {
+		t.Fatalf("saveSiteSettings failed: %v", err)
+	}
+	srv2, _ := newServer(cfg, templatesFS, staticFS)
+	if err := srv2.loadSiteMeta(app); err != nil {
+		t.Fatalf("reload loadSiteMeta: %v", err)
+	}
+	got := srv2.siteSettings()
+	if got != want {
+		t.Fatalf("reloaded settings mismatch: got %+v, want %+v", got, want)
+	}
+
+	// Inline links renderer: safe links allowed, javascript: and raw HTML neutralized
+	out := string(renderSimpleInlineLinks("Hi <b>x</b> [GH](https://github.com/a) [Bad](javascript:alert(1)) [Mail](mailto:a@b.c)\nLine2", true))
+	if strings.Contains(out, "<b>x</b>") || strings.Contains(out, "javascript:alert") && strings.Contains(out, `href="javascript:`) {
+		t.Fatalf("unsafe HTML/JS leaked in inline link render: %s", out)
+	}
+	if !strings.Contains(out, `<a href="https://github.com/a" target="_blank" rel="noopener noreferrer">GH</a>`) {
+		t.Fatalf("expected external https link: %s", out)
+	}
+	if !strings.Contains(out, `<a href="mailto:a@b.c">Mail</a>`) {
+		t.Fatalf("expected mailto link: %s", out)
+	}
+	if !strings.Contains(out, "<br>Line2") {
+		t.Fatalf("expected newline converted to <br>: %s", out)
+	}
+}
+
+func TestNodeImageListAndDeleteClient(t *testing.T) {
+	const testKey = "ni_test_key_0123456789abcdef0123456789"
+	var deletedPath string
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != testKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/list":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true,"images":[
+				{"image_id":"good1234","size":2048,"upload_time":"2027-01-01T10:00:00Z","links":{"direct":"https://cdn.nodeimage.com/i/good1234.webp"}},
+				{"image_id":"../evil","size":100,"upload_time":"2027-01-01T10:00:00Z","links":{"direct":"https://cdn.nodeimage.com/i/evil.webp"}},
+				{"image_id":"badurl99","size":100,"upload_time":"2027-01-01T10:00:00Z","links":{"direct":"javascript:alert(1)"}}
+			]}`))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/v1/delete/"):
+			deletedPath = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mock.Close()
+
+	srv := &Server{
+		cfg:             &Config{NodeImageAPIKey: testKey},
+		imageAPIBase:    mock.URL,
+		imageHTTPClient: mock.Client(),
+	}
+	imgs, err := srv.listNodeImages(httptest.NewRequest(http.MethodGet, "/", nil).Context())
+	if err != nil {
+		t.Fatalf("listNodeImages failed: %v", err)
+	}
+	if len(imgs) != 1 || imgs[0].ImageID != "good1234" || imgs[0].Markdown != "![](https://cdn.nodeimage.com/i/good1234.webp)" {
+		t.Fatalf("unexpected filtered image list: %+v", imgs)
+	}
+	if err := srv.deleteNodeImage(httptest.NewRequest(http.MethodDelete, "/", nil).Context(), "../evil"); err == nil {
+		t.Fatalf("expected invalid image ID to be rejected")
+	}
+	if err := srv.deleteNodeImage(httptest.NewRequest(http.MethodDelete, "/", nil).Context(), "good1234"); err != nil {
+		t.Fatalf("deleteNodeImage failed: %v", err)
+	}
+	if deletedPath != "/api/v1/delete/good1234" {
+		t.Fatalf("unexpected delete path: %q", deletedPath)
+	}
+}

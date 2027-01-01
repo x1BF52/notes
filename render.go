@@ -357,3 +357,72 @@ func runesEqual(a, b []rune) bool {
 	}
 	return true
 }
+
+var inlineLinkRe = regexp.MustCompile(`\[([^\]\r\n]{1,120})\]\(([^\)\s]{1,400})\)`)
+
+func isSafeInlineLinkURL(raw string) (string, bool) {
+	u := strings.TrimSpace(raw)
+	if u == "" || strings.ContainsAny(u, " \t\r\n<>\"'") {
+		return "", false
+	}
+	if strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
+		return u, false
+	}
+	low := strings.ToLower(u)
+	if strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://") {
+		return u, true
+	}
+	if strings.HasPrefix(low, "mailto:") && len(u) > len("mailto:") {
+		return u, false
+	}
+	return "", false
+}
+
+// renderSimpleInlineLinks safely renders plain text with optional [label](url) links.
+// All raw HTML is escaped; only https://, http://, mailto:, and same-site /paths are linked.
+func renderSimpleInlineLinks(text string, allowNewlines bool) template.HTML {
+	s := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if s == "" {
+		return ""
+	}
+	escapePlain := func(part string) string {
+		esc := html.EscapeString(part)
+		if allowNewlines {
+			esc = strings.ReplaceAll(esc, "\n", "<br>")
+		}
+		return esc
+	}
+
+	matches := inlineLinkRe.FindAllStringSubmatchIndex(s, -1)
+	if len(matches) == 0 {
+		return template.HTML(escapePlain(s))
+	}
+
+	var b strings.Builder
+	pos := 0
+	for _, m := range matches {
+		if m[0] > pos {
+			b.WriteString(escapePlain(s[pos:m[0]]))
+		}
+		label := s[m[2]:m[3]]
+		rawURL := s[m[4]:m[5]]
+		if safeURL, isExternal := isSafeInlineLinkURL(rawURL); safeURL != "" {
+			b.WriteString(`<a href="`)
+			b.WriteString(html.EscapeString(safeURL))
+			b.WriteByte('"')
+			if isExternal {
+				b.WriteString(` target="_blank" rel="noopener noreferrer"`)
+			}
+			b.WriteByte('>')
+			b.WriteString(html.EscapeString(label))
+			b.WriteString(`</a>`)
+		} else {
+			b.WriteString(escapePlain(s[m[0]:m[1]]))
+		}
+		pos = m[1]
+	}
+	if pos < len(s) {
+		b.WriteString(escapePlain(s[pos:]))
+	}
+	return template.HTML(b.String())
+}

@@ -1,6 +1,9 @@
 {{define "content"}}
 <div class="index-layout">
   <main id="main">
+    {{if and .HomeIntroHTML (eq .Page 1) (not .Query) (not .ActiveTag) (not .ActiveVis)}}
+    <p class="home-intro">{{.HomeIntroHTML}}</p>
+    {{end}}
     <!-- Mobile compact search & filter strip (desktop uses right sidebar) -->
     <div class="mobile-controls">
       <form method="get" action="/" class="search-box" role="search">

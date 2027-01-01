@@ -316,6 +316,65 @@
     });
   });
 
+  document.querySelectorAll(".copy-text-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const val = btn.getAttribute("data-copy-text") || "";
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        const orig = btn.textContent;
+        btn.textContent = "已复制";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      } catch (_) {}
+    });
+  });
+
+  // 5b2. Admin NodeImage direct public uploader
+  const adminUploadBtn = document.getElementById("admin-upload-btn");
+  const adminImageInput = document.getElementById("admin-image-input");
+  const adminUploadStatus = document.getElementById("admin-upload-status");
+  if (adminUploadBtn && adminImageInput) {
+    adminUploadBtn.addEventListener("click", () => {
+      adminImageInput.value = "";
+      adminImageInput.click();
+    });
+    adminImageInput.addEventListener("change", async () => {
+      const file = adminImageInput.files && adminImageInput.files[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) {
+        window.alert("图片过大（最大支持 10 MB）。");
+        return;
+      }
+      adminUploadBtn.disabled = true;
+      if (adminUploadStatus) {
+        adminUploadStatus.textContent = "正在上传…";
+        adminUploadStatus.className = "save-status is-dirty";
+      }
+      try {
+        const fd = new FormData();
+        fd.append("image", file, file.name || "image.png");
+        const res = await fetch("/upload-image", {
+          method: "POST",
+          headers: { "X-CSRF-Token": adminUploadBtn.getAttribute("data-csrf") || "" },
+          body: fd
+        });
+        let data = {};
+        try { data = await res.json(); } catch (_) {}
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || ("HTTP " + res.status));
+        }
+        window.location.href = "/admin?tab=images";
+      } catch (err) {
+        if (adminUploadStatus) {
+          adminUploadStatus.textContent = "上传失败：" + (err && err.message ? err.message : "网络错误");
+          adminUploadStatus.className = "save-status is-warn";
+        }
+      } finally {
+        adminUploadBtn.disabled = false;
+      }
+    });
+  }
+
   // 5c. Admin on-demand batch selection bar & safety confirms
   const selectAll = document.getElementById("select-all");
   const batchForm = document.getElementById("batch-form");

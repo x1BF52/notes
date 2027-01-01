@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,9 +20,12 @@ import (
 )
 
 const (
-	defaultNodeImageUploadURL = "https://api.nodeimage.com/api/upload"
+	defaultNodeImageAPIBase   = "https://api.nodeimage.com"
+	defaultNodeImageUploadURL = defaultNodeImageAPIBase + "/api/upload"
 	maxImageUploadBytes       = 10 << 20 // 10 MiB hard cap to protect low-RAM VPS
 )
+
+var nodeImageIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{3,80}$`)
 
 var allowedImageMIMEs = map[string]string{
 	"image/jpeg": ".jpg",
@@ -95,7 +100,126 @@ func (s *Server) uploadEndpoint() string {
 	if s.imageUploadURL != "" {
 		return s.imageUploadURL
 	}
+	if s.imageAPIBase != "" {
+		return strings.TrimRight(s.imageAPIBase, "/") + "/api/upload"
+	}
 	return defaultNodeImageUploadURL
+}
+
+func (s *Server) imageBaseURL() string {
+	if s.imageAPIBase != "" {
+		return strings.TrimRight(s.imageAPIBase, "/")
+	}
+	return defaultNodeImageAPIBase
+}
+
+type nodeImageListItem struct {
+	ImageID    string `json:"image_id"`
+	Size       int64  `json:"size"`
+	SizeHuman  string `json:"-"`
+	UploadTime string `json:"upload_time"`
+	DisplayAt  string `json:"-"`
+	DirectURL  string `json:"-"`
+	Markdown   string `json:"-"`
+	Links      struct {
+		Direct string `json:"direct"`
+	} `json:"links"`
+}
+
+func (s *Server) listNodeImages(ctx context.Context) ([]nodeImageListItem, error) {
+	if s.cfg.NodeImageAPIKey == "" {
+		return nil, errors.New("未配置 NodeImage 图床密钥")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.imageBaseURL()+"/api/v1/list", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-API-Key", s.cfg.NodeImageAPIKey)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := s.uploadClient().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("连接图床列表接口失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, errors.New("读取图床列表响应失败")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("图床列表接口返回 HTTP %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Success bool                `json:"success"`
+		Message string              `json:"message"`
+		Error   string              `json:"error"`
+		Images  []nodeImageListItem `json:"images"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, errors.New("解析图床列表 JSON 失败")
+	}
+
+	out := make([]nodeImageListItem, 0, len(parsed.Images))
+	for _, it := range parsed.Images {
+		id := strings.TrimSpace(it.ImageID)
+		direct := strings.TrimSpace(it.Links.Direct)
+		if !nodeImageIDRe.MatchString(id) {
+			continue
+		}
+		u, err := url.Parse(direct)
+		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || strings.ContainsAny(direct, " \t\r\n()") {
+			continue
+		}
+		it.ImageID = id
+		it.DirectURL = direct
+		it.Markdown = "![](" + direct + ")"
+		it.SizeHuman = formatBytes(it.Size)
+		it.DisplayAt = formatLocalDate(it.UploadTime, "", time.Local)
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+func (s *Server) deleteNodeImage(ctx context.Context, imageID string) error {
+	if s.cfg.NodeImageAPIKey == "" {
+		return errors.New("未配置 NodeImage 图床密钥")
+	}
+	id := strings.TrimSpace(imageID)
+	if !nodeImageIDRe.MatchString(id) {
+		return errors.New("无效的图片 ID")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.imageBaseURL()+"/api/v1/delete/"+id, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-API-Key", s.cfg.NodeImageAPIKey)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := s.uploadClient().Do(req)
+	if err != nil {
+		return fmt.Errorf("删除图床图片请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var parsed struct {
+			Message string `json:"message"`
+			Error   string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &parsed)
+		msg := strings.TrimSpace(parsed.Error)
+		if msg == "" {
+			msg = strings.TrimSpace(parsed.Message)
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("图床返回 HTTP %d", resp.StatusCode)
+		}
+		return errors.New(msg)
+	}
+	return nil
 }
 
 var defaultImageHTTPClient = &http.Client{

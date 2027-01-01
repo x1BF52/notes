@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.PageTitle}}</title>
+  {{if .FaviconURL}}<link rel="icon" href="{{.FaviconURL}}">{{end}}
   <script src="/static/theme.js?v={{.AssetVer}}"></script>
   <link rel="stylesheet" href="/static/style.css?v={{.AssetVer}}">
 </head>
@@ -74,7 +75,7 @@
 
   <footer id="footer">
     <div class="container{{if .ContainerClass}} {{.ContainerClass}}{{end}} footer-inner">
-      <span>&copy; {{.SiteTitle}}</span>
+      <span class="footer-copy">{{if .FooterHTML}}{{.FooterHTML}}{{else}}&copy; {{.SiteTitle}}{{end}}</span>
       {{if .IsOwner}}
       <span class="footer-links">
         <a href="/admin">管理后台</a>

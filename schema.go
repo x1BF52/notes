@@ -204,6 +204,10 @@ func ensureSiteConfigCollection(app core.App) error {
 			col.DeleteRule = nil
 			changed = true
 		}
+		if tf, ok := col.Fields.GetByName("value").(*core.TextField); ok && tf.Max < 2000 {
+			tf.Max = 2000
+			changed = true
+		}
 		if changed {
 			if err := app.Save(col); err != nil {
 				return fmt.Errorf("lockdown site_config collection: %w", err)
@@ -229,7 +233,7 @@ func ensureSiteConfigCollection(app core.App) error {
 		},
 		&core.TextField{
 			Name: "value",
-			Max:  500,
+			Max:  2000,
 		},
 	)
 	col.AddIndex("idx_site_config_key", true, "key", "")

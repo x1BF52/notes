@@ -14,6 +14,9 @@
   <nav class="admin-tabs" aria-label="后台分区">
     <a href="/admin?tab=posts" class="admin-tab {{if eq .ActiveTab "posts"}}active{{end}}">文章管理</a>
     <a href="/admin?tab=settings" class="admin-tab {{if eq .ActiveTab "settings"}}active{{end}}">站点设置</a>
+    {{if .ImageUploadOn}}
+    <a href="/admin?tab=images" class="admin-tab {{if eq .ActiveTab "images"}}active{{end}}">公开图床</a>
+    {{end}}
     <a href="/admin?tab=backups" class="admin-tab {{if eq .ActiveTab "backups"}}active{{end}}">备份与导出</a>
   </nav>
 
@@ -169,7 +172,7 @@
 
   {{else if eq .ActiveTab "settings"}}
   <div class="admin-panel">
-    <h2>基本信息</h2>
+    <h2>基本与显示设置</h2>
     <p class="muted">修改后立即写入数据库并全局生效，重启服务后保留。</p>
     <form method="post" action="/admin/settings" class="settings-form">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
@@ -178,10 +181,49 @@
         <input type="text" id="site_title" name="site_title" value="{{.FormTitle}}" required maxlength="100">
       </div>
       <div class="field">
-        <label for="site_subtitle">副标题（留空则隐藏）</label>
+        <label for="site_subtitle">顶栏副标题 <span class="field-note">（桌面端显示在站点名旁，留空则隐藏）</span></label>
         <input type="text" id="site_subtitle" name="site_subtitle" value="{{.FormSubtitle}}" maxlength="200">
       </div>
+      <div class="field">
+        <label for="home_intro">首页简介 <span class="field-note">（展示在首页文章列表上方，留空隐藏；支持换行与 [文字](https://...) 链接）</span></label>
+        <textarea id="home_intro" name="home_intro" rows="3" maxlength="500" placeholder="例如：折腾硬件、固件逆向与自建服务的随手记录。">{{.FormHomeIntro}}</textarea>
+      </div>
+      <div class="field">
+        <label for="footer_text">自定义页脚文案 <span class="field-note">（留空默认显示 © 站点名称；支持 [文字](https://...) 链接）</span></label>
+        <input type="text" id="footer_text" name="footer_text" value="{{.FormFooterText}}" maxlength="200" placeholder="例如：© 2027 Notes · [GitHub](https://github.com/...)">
+      </div>
+      <div class="field-row">
+        <div class="field field-grow">
+          <label for="favicon_url">站点图标（Favicon URL） <span class="field-note">（支持 https:// 或 /static/...）</span></label>
+          <input type="text" id="favicon_url" name="favicon_url" value="{{.FormFaviconURL}}" maxlength="300" placeholder="https://cdn.nodeimage.com/i/...">
+        </div>
+        <div class="field field-num">
+          <label for="page_size">每页文章数 <span class="field-note">（5–50）</span></label>
+          <input type="number" id="page_size" name="page_size" value="{{.FormPageSize}}" min="5" max="50" required>
+        </div>
+      </div>
       <button type="submit" class="btn btn-primary">保存设置</button>
+    </form>
+
+    <hr class="admin-sep">
+
+    <h2>修改站长密码</h2>
+    <p class="muted">修改后当前浏览器保持登录，其余旧设备登录会话将立即失效。</p>
+    <form method="post" action="/admin/password" class="settings-form">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <div class="field">
+        <label for="current_password">当前密码</label>
+        <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="new_password">新密码 <span class="field-note">（至少 8 位字符）</span></label>
+        <input type="password" id="new_password" name="new_password" required minlength="8" maxlength="128" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="confirm_password">确认新密码</label>
+        <input type="password" id="confirm_password" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password">
+      </div>
+      <button type="submit" class="btn">更新密码</button>
     </form>
 
     <hr class="admin-sep">
@@ -190,8 +232,58 @@
     <dl class="info-list">
       <div><dt>管理员</dt><dd><code>{{.OwnerEmail}}</code></dd></div>
       <div><dt>AI 写入接口</dt><dd>已配置 {{.AgentTokenCount}} 枚令牌（<code>/api/agent/posts</code>）</dd></div>
+      <div><dt>公开图床</dt><dd>{{if .ImageUploadOn}}已启用 NodeImage（支持编辑器粘贴/拖拽与后台管理）{{else}}未配置 <code>NOTES_NODEIMAGE_API_KEY</code>{{end}}</dd></div>
       <div><dt>自动备份计划</dt><dd><code>{{.BackupCron}}</code>（本地滚存保留 {{.BackupMaxKeep}} 份）</dd></div>
     </dl>
+  </div>
+
+  {{else if eq .ActiveTab "images"}}
+  <div class="admin-panel admin-panel-wide">
+    <div class="panel-head">
+      <div>
+        <h2>公开图床管理（NodeImage）</h2>
+        <p class="muted">
+          当前共 <strong>{{len .Images}}</strong> 张公开图片 · 仅限公开文章配图，<strong>严禁上传私密或敏感截图</strong>。
+        </p>
+      </div>
+      {{if .ImageUploadOn}}
+      <div class="img-upload-ops">
+        <input type="file" id="admin-image-input" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden>
+        <button type="button" id="admin-upload-btn" class="btn btn-primary btn-sm" data-csrf="{{.CSRFToken}}">上传公开图片</button>
+        <span id="admin-upload-status" class="save-status" aria-live="polite"></span>
+      </div>
+      {{end}}
+    </div>
+
+    {{if not .ImageUploadOn}}
+      <p class="empty-inline">服务端未配置 <code>NOTES_NODEIMAGE_API_KEY</code>，公开图床功能未启用。</p>
+    {{else if not .Images}}
+      <p class="empty-inline">图床暂无图片。</p>
+    {{else}}
+      <div class="image-grid">
+        {{range .Images}}
+        <article class="image-card">
+          <a href="{{.DirectURL}}" target="_blank" rel="noopener noreferrer" class="image-thumb-wrap" title="新标签打开原图">
+            <img src="{{.DirectURL}}" alt="{{.ImageID}}" loading="lazy">
+          </a>
+          <div class="image-card-body">
+            <div class="image-card-meta">
+              <code>{{.ImageID}}</code>
+              <span>{{.SizeHuman}}{{if .DisplayAt}} · {{.DisplayAt}}{{end}}</span>
+            </div>
+            <div class="image-card-ops">
+              <button type="button" class="op-btn copy-text-btn" data-copy-text="{{.Markdown}}">复制 MD</button>
+              <button type="button" class="op-btn copy-text-btn" data-copy-text="{{.DirectURL}}">复制直链</button>
+              <form method="post" action="/admin/images/delete/{{.ImageID}}" class="inline-form" data-confirm="确认从 NodeImage 永久删除图片 {{.ImageID}}？引用它的公开文章将无法再加载该图。">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <button type="submit" class="op-btn op-danger">删除</button>
+              </form>
+            </div>
+          </div>
+        </article>
+        {{end}}
+      </div>
+    {{end}}
   </div>
 
   {{else if eq .ActiveTab "backups"}}
