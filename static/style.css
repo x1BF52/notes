@@ -2,7 +2,7 @@
  * Pure CSS, zero external fonts/CDN, WCAG AA contrast, multi-breakpoint responsive.
  */
 
-/* === 1. Design Tokens (Neutral Charcoal & Soft Gray — NodeSeek / VS Code inspired) === */
+/* === 1. Design Tokens (Neutral Charcoal & Soft Gray with Soft Blue Accent) === */
 :root {
   --page-bg: #f6f6f6;
   --bg: #f6f6f6;
@@ -13,10 +13,10 @@
   --text: #333333;
   --muted: #666666;
   --meta: #858585;
-  --accent: #1d6f42;
-  --accent-hover: #155632;
-  --accent-soft: rgba(29, 111, 66, 0.09);
-  --accent-line: rgba(29, 111, 66, 0.36);
+  --accent: #245ec0;
+  --accent-hover: #1a4b9c;
+  --accent-soft: rgba(36, 94, 192, 0.09);
+  --accent-line: rgba(36, 94, 192, 0.36);
   --border: #e0e0e0;
   --border-strong: #cccccc;
   --quote-bg: #efefef;
@@ -45,9 +45,9 @@
   --pub-bg: #dfeee5;
   --pub-fg: #1d5b37;
   --pub-bd: #b4d5c0;
-  --pin-bg: rgba(29, 111, 66, 0.1);
-  --pin-fg: #1d6f42;
-  --pin-bd: rgba(29, 111, 66, 0.25);
+  --pin-bg: rgba(36, 94, 192, 0.1);
+  --pin-fg: #245ec0;
+  --pin-bd: rgba(36, 94, 192, 0.26);
   --shadow-pop: 0 8px 24px -6px rgba(0, 0, 0, 0.14);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
@@ -64,10 +64,10 @@
     --text: #bdbdbd;
     --muted: #929292;
     --meta: #757575;
-    --accent: #52a87a;
-    --accent-hover: #6bc092;
-    --accent-soft: rgba(82, 168, 122, 0.12);
-    --accent-line: rgba(82, 168, 122, 0.38);
+    --accent: #7aa9f5;
+    --accent-hover: #9cc0fa;
+    --accent-soft: rgba(122, 169, 245, 0.13);
+    --accent-line: rgba(122, 169, 245, 0.4);
     --border: #333333;
     --border-strong: #474747;
     --quote-bg: #252525;
@@ -96,9 +96,9 @@
     --pub-bg: #1b2e23;
     --pub-fg: #72bd8e;
     --pub-bd: #2d513b;
-    --pin-bg: rgba(82, 168, 122, 0.14);
-    --pin-fg: #6bc092;
-    --pin-bd: rgba(82, 168, 122, 0.3);
+    --pin-bg: rgba(122, 169, 245, 0.14);
+    --pin-fg: #9cc0fa;
+    --pin-bd: rgba(122, 169, 245, 0.3);
     --shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, 0.52);
   }
 }
@@ -113,10 +113,10 @@
   --text: #bdbdbd;
   --muted: #929292;
   --meta: #757575;
-  --accent: #52a87a;
-  --accent-hover: #6bc092;
-  --accent-soft: rgba(82, 168, 122, 0.12);
-  --accent-line: rgba(82, 168, 122, 0.38);
+  --accent: #7aa9f5;
+  --accent-hover: #9cc0fa;
+  --accent-soft: rgba(122, 169, 245, 0.13);
+  --accent-line: rgba(122, 169, 245, 0.4);
   --border: #333333;
   --border-strong: #474747;
   --quote-bg: #252525;
@@ -145,9 +145,9 @@
   --pub-bg: #1b2e23;
   --pub-fg: #72bd8e;
   --pub-bd: #2d513b;
-  --pin-bg: rgba(82, 168, 122, 0.14);
-  --pin-fg: #6bc092;
-  --pin-bd: rgba(82, 168, 122, 0.3);
+  --pin-bg: rgba(122, 169, 245, 0.14);
+  --pin-fg: #9cc0fa;
+  --pin-bd: rgba(122, 169, 245, 0.3);
   --shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, 0.52);
 }
 
@@ -158,16 +158,16 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 ::selection {
-  background: rgba(29, 111, 66, 0.18);
+  background: rgba(36, 94, 192, 0.18);
   color: var(--title);
 }
 :root[data-theme="dark"] ::selection {
-  background: rgba(82, 168, 122, 0.26);
+  background: rgba(122, 169, 245, 0.26);
   color: var(--title);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) ::selection {
-    background: rgba(82, 168, 122, 0.26);
+    background: rgba(122, 169, 245, 0.26);
     color: var(--title);
   }
 }
