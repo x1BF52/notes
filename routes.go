@@ -354,7 +354,7 @@ func (s *Server) handleIndex(e *core.RequestEvent) error {
 
 	const topTagLimit = 10
 	var topTags, moreTags []TagCount
-	if len(tags) > topTagLimit {
+	if len(tags) > topTagLimit+2 {
 		topTags = tags[:topTagLimit]
 		moreTags = tags[topTagLimit:]
 	} else {
