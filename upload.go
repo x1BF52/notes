@@ -152,13 +152,23 @@ func (s *Server) listNodeImages(ctx context.Context) ([]nodeImageListItem, error
 	}
 
 	var parsed struct {
-		Success bool                `json:"success"`
+		Success *bool               `json:"success"`
 		Message string              `json:"message"`
 		Error   string              `json:"error"`
 		Images  []nodeImageListItem `json:"images"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, errors.New("解析图床列表 JSON 失败")
+	}
+	if parsed.Success != nil && !*parsed.Success {
+		msg := strings.TrimSpace(parsed.Error)
+		if msg == "" {
+			msg = strings.TrimSpace(parsed.Message)
+		}
+		if msg == "" {
+			msg = "图床接口返回失败状态"
+		}
+		return nil, errors.New(msg)
 	}
 
 	out := make([]nodeImageListItem, 0, len(parsed.Images))
@@ -204,12 +214,13 @@ func (s *Server) deleteNodeImage(ctx context.Context, imageID string) error {
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var parsed struct {
-			Message string `json:"message"`
-			Error   string `json:"error"`
-		}
-		_ = json.Unmarshal(body, &parsed)
+	var parsed struct {
+		Success *bool  `json:"success"`
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &parsed)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (parsed.Success != nil && !*parsed.Success) {
 		msg := strings.TrimSpace(parsed.Error)
 		if msg == "" {
 			msg = strings.TrimSpace(parsed.Message)

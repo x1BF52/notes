@@ -650,7 +650,6 @@ func exportPostsZip(app core.App, w io.Writer) error {
 		var slug, title, summary, content, tagsRaw, visibility, created, updated string
 		var pinned bool
 		if err := rows.Scan(&slug, &title, &summary, &content, &tagsRaw, &visibility, &pinned, &created, &updated); err != nil {
-			_ = zw.Close()
 			return err
 		}
 		safeSlug := sanitizeSlugPart(slug)
@@ -664,7 +663,6 @@ func exportPostsZip(app core.App, w io.Writer) error {
 		usedNames[entryName] = true
 		fw, err := zw.Create("posts/" + entryName + ".md")
 		if err != nil {
-			_ = zw.Close()
 			return err
 		}
 		tags := parseTagsJSON(tagsRaw)
@@ -691,22 +689,18 @@ func exportPostsZip(app core.App, w io.Writer) error {
 		header.WriteString("---\n\n")
 
 		if _, err := io.WriteString(fw, header.String()); err != nil {
-			_ = zw.Close()
 			return err
 		}
 		if _, err := io.WriteString(fw, content); err != nil {
-			_ = zw.Close()
 			return err
 		}
 		if !strings.HasSuffix(content, "\n") {
 			if _, err := io.WriteString(fw, "\n"); err != nil {
-				_ = zw.Close()
 				return err
 			}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		_ = zw.Close()
 		return err
 	}
 	return zw.Close()

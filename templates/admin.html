@@ -216,12 +216,12 @@
         <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
       </div>
       <div class="field">
-        <label for="new_password">新密码 <span class="field-note">（至少 8 位字符）</span></label>
-        <input type="password" id="new_password" name="new_password" required minlength="8" maxlength="128" autocomplete="new-password">
+        <label for="new_password">新密码 <span class="field-note">（8–72 字节）</span></label>
+        <input type="password" id="new_password" name="new_password" required minlength="8" maxlength="72" autocomplete="new-password">
       </div>
       <div class="field">
         <label for="confirm_password">确认新密码</label>
-        <input type="password" id="confirm_password" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password">
+        <input type="password" id="confirm_password" name="confirm_password" required minlength="8" maxlength="72" autocomplete="new-password">
       </div>
       <button type="submit" class="btn">更新密码</button>
     </form>
@@ -257,6 +257,8 @@
 
     {{if not .ImageUploadOn}}
       <p class="empty-inline">服务端未配置 <code>NOTES_NODEIMAGE_API_KEY</code>，公开图床功能未启用。</p>
+    {{else if .ImagesLoadErr}}
+      <p class="empty-inline">暂无法拉取 NodeImage 列表，请刷新重试。</p>
     {{else if not .Images}}
       <p class="empty-inline">图床暂无图片。</p>
     {{else}}

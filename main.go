@@ -23,7 +23,8 @@ var templatesFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
-var backupNameRegex = regexp.MustCompile(`^[A-Za-z0-9._-]+\.zip$`)
+var backupNameRegex = regexp.MustCompile(`^@?[A-Za-z0-9._-]+\.zip$`)
+var manualBackupNameRegex = regexp.MustCompile(`^[A-Za-z0-9._-]+\.zip$`)
 
 func main() {
 	// Tighten SQLite connection pools for low-RAM single-core VPS deployment.
@@ -116,8 +117,8 @@ func runCreateOwner(app *pocketbase.PocketBase, args []string, passwordStdin boo
 	default:
 		password = strings.TrimRight(os.Getenv("NOTES_OWNER_PASSWORD"), "\r\n")
 	}
-	if len(password) < 8 {
-		return errors.New("password must be at least 8 characters (pass via --password-stdin, NOTES_OWNER_PASSWORD, or 2nd arg)")
+	if len(password) < 8 || len([]byte(password)) > 72 {
+		return errors.New("password must be 8 to 72 bytes (pass via --password-stdin, NOTES_OWNER_PASSWORD, or 2nd arg)")
 	}
 
 	if !app.IsBootstrapped() {
@@ -179,7 +180,7 @@ func runBackup(app *pocketbase.PocketBase, args []string) error {
 	if len(args) == 1 && strings.TrimSpace(args[0]) != "" {
 		name = strings.TrimSpace(args[0])
 	}
-	if !backupNameRegex.MatchString(name) || strings.Contains(name, "..") {
+	if !manualBackupNameRegex.MatchString(name) || strings.Contains(name, "..") {
 		return errors.New("invalid backup filename (allowed: [A-Za-z0-9._-]+.zip)")
 	}
 	if !app.IsBootstrapped() {

@@ -28,7 +28,15 @@
     </div>
     {{end}}
 
-    <div class="editor-title-field">
+    <div id="draft-restore-bar" class="alert alert-ok draft-bar" hidden>
+    <span>检测到上次提交未完成时的临时草稿（仅存于当前标签页）。</span>
+    <span class="draft-bar-ops">
+      <button type="button" id="btn-draft-restore" class="btn btn-sm">恢复草稿</button>
+      <button type="button" id="btn-draft-discard" class="op-btn">忽略</button>
+    </span>
+  </div>
+
+  <div class="editor-title-field">
       <label for="title" class="sr-only">文章标题</label>
       <input type="text" id="title" name="title" value="{{.Post.Title}}" required maxlength="300" placeholder="输入文章标题…">
     </div>
@@ -38,7 +46,7 @@
         <button type="button" class="tab-btn active" id="tab-edit">Markdown</button>
         <button type="button" class="tab-btn" id="tab-preview">预览</button>
         {{if .HasImageUpload}}
-          <button type="button" class="tab-btn tab-upload" id="btn-upload-image" title="上传公开图片到 NodeImage（支持粘贴/拖拽）"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>插图</button>
+          <button type="button" class="tab-btn tab-upload" id="btn-upload-image" title="上传公开图片到 NodeImage（支持粘贴/拖拽）"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span class="upload-btn-label">插图</span></button>
           <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden>
         {{end}}
       </div>

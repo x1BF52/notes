@@ -11,8 +11,8 @@
   --surface-hover: #e4e4e4;
   --title: #1f1f1f;
   --text: #333333;
-  --muted: #666666;
-  --meta: #858585;
+  --muted: #555555;
+  --meta: #6e6e6e;
   --accent: #245ec0;
   --accent-hover: #1a4b9c;
   --accent-soft: rgba(36, 94, 192, 0.09);
@@ -62,8 +62,8 @@
     --surface-hover: #303030;
     --title: #dadada;
     --text: #bdbdbd;
-    --muted: #929292;
-    --meta: #757575;
+    --muted: #a0a0a0;
+    --meta: #8c8c8c;
     --accent: #7aa9f5;
     --accent-hover: #9cc0fa;
     --accent-soft: rgba(122, 169, 245, 0.13);
@@ -111,8 +111,8 @@
   --surface-hover: #303030;
   --title: #dadada;
   --text: #bdbdbd;
-  --muted: #929292;
-  --meta: #757575;
+  --muted: #a0a0a0;
+  --meta: #8c8c8c;
   --accent: #7aa9f5;
   --accent-hover: #9cc0fa;
   --accent-soft: rgba(122, 169, 245, 0.13);
@@ -1102,6 +1102,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   word-break: normal;
   overflow-wrap: break-word;
 }
+.markdown-body th.ta-center, .markdown-body td.ta-center { text-align: center; }
+.markdown-body th.ta-right, .markdown-body td.ta-right { text-align: right; }
+.markdown-body th.ta-left, .markdown-body td.ta-left { text-align: left; }
 .table-wrap tbody tr:last-child td {
   border-bottom: none;
 }
@@ -1204,6 +1207,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .conflict-box p { margin: 0 0 12px; color: var(--text); }
 .conflict-box code { font-family: var(--mono); font-size: 0.82rem; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.draft-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.draft-bar-ops { display: inline-flex; align-items: center; gap: 8px; }
 
 .editor-title-field { margin-bottom: 14px; }
 .editor-title-field input {
@@ -1698,6 +1709,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (min-width: 1800px) {
   .container { max-width: 1320px; }
   .container-article { max-width: 1440px; }
+  .container-admin { max-width: 1380px; }
+  .container-editor { max-width: 1140px; }
   .article-layout {
     grid-template-columns: minmax(0, 960px) 276px;
     gap: 96px;
@@ -1748,6 +1761,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .admin-search { flex: 1; width: auto; }
 
   /* Fixed bottom batch bar on mobile */
+  body.has-batch-bar .admin-wrap { padding-bottom: 84px; }
   .batch-bar {
     position: fixed;
     left: 12px;

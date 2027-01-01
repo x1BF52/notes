@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -355,6 +357,7 @@ type adminView struct {
 	AgentTokenCount int
 	ImageUploadOn   bool
 	Images          []nodeImageListItem
+	ImagesLoadErr   bool
 	FormTitle       string
 	FormSubtitle    string
 	FormHomeIntro   string
@@ -504,6 +507,7 @@ func (s *Server) handleAdminPage(e *core.RequestEvent) error {
 		if s.cfg.NodeImageAPIKey != "" {
 			imgs, err := s.listNodeImages(e.Request.Context())
 			if err != nil {
+				view.ImagesLoadErr = true
 				view.Error = "获取公开图床列表失败：" + err.Error()
 			} else {
 				view.Images = imgs
@@ -537,25 +541,28 @@ func (s *Server) handleTogglePin(e *core.RequestEvent) error {
 		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
 	}
 	slug := e.Request.PathValue("slug")
-	_, rec, err := getPostBySlug(e.App, slug, true)
+	target := strings.ToLower(strings.TrimSpace(e.Request.PostForm.Get("target")))
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		_, rec, err := getPostBySlug(txApp, slug, true)
+		if err != nil {
+			return err
+		}
+		var next bool
+		switch target {
+		case "pin":
+			next = true
+		case "unpin":
+			next = false
+		default:
+			next = !rec.GetBool("pinned")
+		}
+		rec.Set("pinned", next)
+		return txApp.Save(rec)
+	})
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			return s.textResp(e, http.StatusNotFound, "not found", true)
 		}
-		return s.textResp(e, http.StatusInternalServerError, "failed to load post", true)
-	}
-	target := strings.ToLower(strings.TrimSpace(e.Request.PostForm.Get("target")))
-	var next bool
-	switch target {
-	case "pin":
-		next = true
-	case "unpin":
-		next = false
-	default:
-		next = !rec.GetBool("pinned")
-	}
-	rec.Set("pinned", next)
-	if err := e.App.Save(rec); err != nil {
 		return s.textResp(e, http.StatusInternalServerError, "failed to update pinned state", true)
 	}
 	back := safeRedirectTarget(e.Request.PostForm.Get("next"), slug)
@@ -691,11 +698,14 @@ func (s *Server) handleAdminPassword(e *core.RequestEvent) error {
 		}, true)
 	}
 
+	if !s.loginLim.allow("pw:" + e.RealIP()) {
+		return renderErr(http.StatusTooManyRequests, "尝试次数过多，请 5 分钟后再试。")
+	}
 	if curPass == "" || !owner.ValidatePassword(curPass) {
 		return renderErr(http.StatusBadRequest, "当前密码不正确。")
 	}
-	if len(newPass) < 8 || len(newPass) > 128 {
-		return renderErr(http.StatusBadRequest, "新密码长度须为 8 到 128 个字符。")
+	if len(newPass) < 8 || len([]byte(newPass)) > 72 {
+		return renderErr(http.StatusBadRequest, "新密码长度须为 8 到 72 字节（bcrypt 限制）。")
 	}
 	if newPass != confirmPass {
 		return renderErr(http.StatusBadRequest, "两次输入的新密码不一致。")
@@ -704,15 +714,38 @@ func (s *Server) handleAdminPassword(e *core.RequestEvent) error {
 		return renderErr(http.StatusBadRequest, "新密码不能与当前密码相同。")
 	}
 
-	owner.Set("password", newPass)
-	owner.RefreshTokenKey()
-	if err := e.App.Save(owner); err != nil {
-		return renderErr(http.StatusInternalServerError, "保存新密码失败，请稍后重试。")
+	var freshToken string
+	var invalidPass bool
+	txErr := e.App.RunInTransaction(func(txApp core.App) error {
+		fresh, err := txApp.FindAuthRecordByToken(cookieVal, core.TokenTypeAuth)
+		if err != nil || !isOwnerRecord(fresh) || fresh.Id != owner.Id {
+			return errNotFound
+		}
+		if !fresh.ValidatePassword(curPass) {
+			invalidPass = true
+			return nil
+		}
+		fresh.Set("password", newPass)
+		fresh.RefreshTokenKey()
+		if err := txApp.Save(fresh); err != nil {
+			return err
+		}
+		tok, err := fresh.NewAuthToken()
+		if err != nil {
+			return err
+		}
+		freshToken = tok
+		return nil
+	})
+	if invalidPass {
+		return renderErr(http.StatusBadRequest, "当前密码不正确。")
 	}
-	freshToken, err := owner.NewAuthToken()
-	if err != nil {
+	if errors.Is(txErr, errNotFound) {
 		s.cfg.clearOwnerCookie(e)
 		return e.Redirect(http.StatusSeeOther, "/login?next=/admin")
+	}
+	if txErr != nil {
+		return renderErr(http.StatusInternalServerError, "保存新密码失败，请稍后重试。")
 	}
 	s.cfg.setOwnerCookie(e, freshToken)
 	return e.Redirect(http.StatusSeeOther, "/admin?tab=settings&msg=password_saved")
@@ -765,7 +798,9 @@ func (s *Server) handleAdminBackupCreate(e *core.RequestEvent) error {
 		return e.Redirect(http.StatusSeeOther, "/admin?tab=backups&err=backup_busy")
 	}
 
-	name := fmt.Sprintf("notes_manual_%s.zip", time.Now().Format("20060102_150405"))
+	var suf [2]byte
+	_, _ = rand.Read(suf[:])
+	name := fmt.Sprintf("notes_manual_%s_%s.zip", time.Now().Format("20060102_150405"), hex.EncodeToString(suf[:]))
 	ctx, cancel := context.WithTimeout(e.Request.Context(), 2*time.Minute)
 	defer cancel()
 	if err := e.App.CreateBackup(ctx, name); err != nil {

@@ -145,16 +145,22 @@ func (r *Renderer) Render(src string) (template.HTML, []TOCItem, error) {
 	if err := r.md.Renderer().Render(&buf, source, doc); err != nil {
 		return "", nil, err
 	}
-	return template.HTML(enhanceImageFigures(buf.String())), toc, nil
+	rendered := replaceTableAlignStyles(buf.String())
+	return template.HTML(enhanceImageFigures(rendered)), toc, nil
 }
 
 var (
+	tableAlignStyleRe     = regexp.MustCompile(`<(t[hd])\s+style="text-align:(left|center|right)">`)
 	standaloneImgRe       = regexp.MustCompile(`<p>(<img\b[^>]*>)</p>`)
 	standaloneLinkedImgRe = regexp.MustCompile(`<p>(<a\b[^>]*><img\b[^>]*></a>)</p>`)
 	imgAltAttrRe          = regexp.MustCompile(`\balt="([^"]*)"`)
-	autoFilenameRe        = regexp.MustCompile(`^(?:img|dsc|pxl|mvimg|screenshot|screen_shot|snipaste|wx_camera|mmexport|pasted[_ -]?image|photo)[-_ ]?[0-9a-z_-]*$`)
-	hexOrDigitsRe         = regexp.MustCompile(`^[0-9a-f_-]{6,}$`)
+	autoFilenameRe        = regexp.MustCompile(`^(?:img|dsc|pxl|mvimg|screenshot|screen_shot|snipaste|wx_camera|mmexport|pasted[_ -]?image|photo)(?:[-_ ][0-9a-z_-]+|[0-9]+)$`)
+	hexOrDigitsRe         = regexp.MustCompile(`^(?:[0-9]{6,}|[0-9a-f_-]*[0-9][0-9a-f_-]{7,})$`)
 )
+
+func replaceTableAlignStyles(rendered string) string {
+	return tableAlignStyleRe.ReplaceAllString(rendered, `<$1 class="ta-$2">`)
+}
 
 func isMeaningfulCaption(alt string) bool {
 	s := strings.TrimSpace(alt)
@@ -362,8 +368,13 @@ var inlineLinkRe = regexp.MustCompile(`\[([^\]\r\n]{1,120})\]\(([^\)\s]{1,400})\
 
 func isSafeInlineLinkURL(raw string) (string, bool) {
 	u := strings.TrimSpace(raw)
-	if u == "" || strings.ContainsAny(u, " \t\r\n<>\"'") {
+	if u == "" || strings.ContainsAny(u, " \t\r\n<>\"'\\") {
 		return "", false
+	}
+	for _, r := range u {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
 	}
 	if strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
 		return u, false

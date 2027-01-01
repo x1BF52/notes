@@ -389,6 +389,10 @@
       selectAll.checked = checks.length > 0 && checked === checks.length;
       selectAll.indeterminate = checked > 0 && checked < checks.length;
       batchForm.classList.toggle("is-hidden", checked === 0);
+      document.body.classList.toggle("has-batch-bar", checked > 0);
+      if (checked === 0 && batchAction) {
+        batchAction.value = "";
+      }
     };
     selectAll.addEventListener("change", () => {
       checks.forEach((c) => { c.checked = selectAll.checked; });
@@ -493,6 +497,47 @@
   const saveStatus = document.getElementById("save-status");
   const saveStayBtn = document.getElementById("btn-save-stay");
   const copyDraftBtn = document.getElementById("copy-draft-btn");
+  const titleInput = document.getElementById("title");
+  const draftBar = document.getElementById("draft-restore-bar");
+  const draftRestoreBtn = document.getElementById("btn-draft-restore");
+  const draftDiscardBtn = document.getElementById("btn-draft-discard");
+  const draftKey = "notes-pending-draft:" + window.location.pathname;
+
+  // Clear pending submit backup once the server confirms a save (?saved=1)
+  if (new URLSearchParams(window.location.search).get("saved") === "1") {
+    try { sessionStorage.removeItem(draftKey); } catch (_) {}
+  } else if (draftBar && draftRestoreBtn && draftDiscardBtn) {
+    try {
+      const rawDraft = sessionStorage.getItem(draftKey);
+      if (rawDraft) {
+        const savedDraft = JSON.parse(rawDraft);
+        const differs = savedDraft && (
+          (typeof savedDraft.content === "string" && savedDraft.content !== textarea.value) ||
+          (titleInput && typeof savedDraft.title === "string" && savedDraft.title !== titleInput.value)
+        );
+        if (differs) {
+          draftBar.hidden = false;
+          draftRestoreBtn.addEventListener("click", () => {
+            if (titleInput && typeof savedDraft.title === "string") titleInput.value = savedDraft.title;
+            if (typeof savedDraft.content === "string") textarea.value = savedDraft.content;
+            dirty = true;
+            draftBar.hidden = true;
+            if (saveStatus) {
+              saveStatus.textContent = "已恢复草稿（未保存）";
+              saveStatus.className = "save-status is-dirty";
+            }
+            try { sessionStorage.removeItem(draftKey); } catch (_) {}
+          });
+          draftDiscardBtn.addEventListener("click", () => {
+            draftBar.hidden = true;
+            try { sessionStorage.removeItem(draftKey); } catch (_) {}
+          });
+        } else {
+          sessionStorage.removeItem(draftKey);
+        }
+      }
+    } catch (_) {}
+  }
 
   let dirty = form.dataset.dirty === "true";
   let uploading = false;
@@ -509,6 +554,14 @@
       window.alert("图片正在上传中，请等待上传完成后再保存。");
       return;
     }
+    // Stash draft in tab-scoped sessionStorage so a failed/413/expired submit can be recovered via Back.
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify({
+        title: titleInput ? titleInput.value : "",
+        content: textarea.value,
+        ts: Date.now()
+      }));
+    } catch (_) {}
     dirty = false;
     if (saveStatus) {
       saveStatus.textContent = "保存中…";
@@ -563,22 +616,24 @@
       const start = textarea.selectionStart || 0;
       const end = textarea.selectionEnd || 0;
       const val = textarea.value;
+      const selectedText = val.slice(start, end);
       textarea.value = val.slice(0, start) + text + val.slice(end);
       if (document.activeElement === textarea) {
         const pos = start + text.length;
         textarea.selectionStart = textarea.selectionEnd = pos;
       }
       dirty = true;
+      return selectedText;
     };
-    const replaceToken = (token, replacement) => {
+    const replaceToken = (token, replacement, fallbackAppend) => {
       const idx = textarea.value.indexOf(token);
       if (idx === -1) {
-        if (replacement) {
+        if (fallbackAppend && replacement) {
           const sep = textarea.value && !textarea.value.endsWith("\n") ? "\n" : "";
           textarea.value = textarea.value + sep + replacement + "\n";
           dirty = true;
         }
-        return;
+        return false;
       }
       const hadFocus = document.activeElement === textarea;
       const oldSel = textarea.selectionStart || 0;
@@ -588,6 +643,16 @@
         textarea.selectionStart = textarea.selectionEnd = Math.max(0, pos);
       }
       dirty = true;
+      return true;
+    };
+
+    const uploadLabelEl = uploadBtn.querySelector(".upload-btn-label");
+    const setUploadBtnLabel = (txt) => {
+      if (uploadLabelEl) {
+        uploadLabelEl.textContent = txt;
+      } else {
+        uploadBtn.textContent = txt;
+      }
     };
 
     const uploadImageFile = async (file) => {
@@ -610,15 +675,15 @@
 
       uploading = true;
       uploadBtn.disabled = true;
-      const origLabel = uploadBtn.textContent;
-      uploadBtn.textContent = "上传中…";
+      const origLabel = uploadLabelEl ? uploadLabelEl.textContent : uploadBtn.textContent;
+      setUploadBtnLabel("上传中…");
       if (saveStatus) {
         saveStatus.textContent = "上传图片中…";
         saveStatus.className = "save-status";
       }
 
       const placeholder = "![上传图片中…](uploading-" + Date.now() + ")";
-      insertAtCursor(placeholder);
+      const savedSelection = insertAtCursor(placeholder);
 
       try {
         const fd = new FormData();
@@ -631,7 +696,7 @@
         let data = {};
         try { data = await res.json(); } catch (_) {}
         if (!res.ok || !data.url) {
-          replaceToken(placeholder, "");
+          replaceToken(placeholder, savedSelection, false);
           window.alert("上传失败：" + (data.error || ("HTTP " + res.status)));
           if (saveStatus) {
             saveStatus.textContent = "上传失败";
@@ -640,13 +705,13 @@
           return;
         }
         const md = "![" + sanitizeAlt(file.name) + "](" + data.url + ")";
-        replaceToken(placeholder, md);
+        const replaced = replaceToken(placeholder, md, false);
         if (saveStatus) {
-          saveStatus.textContent = "未保存";
+          saveStatus.textContent = replaced ? "未保存" : "图片已上传（占位符已删，未重复插入）";
           saveStatus.className = "save-status is-dirty";
         }
       } catch (_) {
-        replaceToken(placeholder, "");
+        replaceToken(placeholder, savedSelection, false);
         window.alert("上传请求异常，请检查网络后重试。");
         if (saveStatus) {
           saveStatus.textContent = "上传异常";
@@ -655,7 +720,7 @@
       } finally {
         uploading = false;
         uploadBtn.disabled = false;
-        uploadBtn.textContent = origLabel;
+        setUploadBtnLabel(origLabel);
         fileInput.value = "";
       }
     };
@@ -716,6 +781,7 @@
     let previewScroll = 0;
 
     tabEdit.addEventListener("click", () => {
+      if (tabEdit.classList.contains("active")) return;
       if (previewCtrl) {
         previewCtrl.abort();
         previewCtrl = null;
@@ -729,6 +795,7 @@
     });
 
     tabPreview.addEventListener("click", async () => {
+      if (tabPreview.classList.contains("active")) return;
       editScroll = textarea.scrollTop;
       tabPreview.classList.add("active");
       tabEdit.classList.remove("active");

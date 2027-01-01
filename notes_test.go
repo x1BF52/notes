@@ -731,3 +731,71 @@ func TestNodeImageListAndDeleteClient(t *testing.T) {
 		t.Fatalf("unexpected delete path: %q", deletedPath)
 	}
 }
+
+func TestAstraAuditRegressions(t *testing.T) {
+	// 1. PocketBase @auto_pb_backup_ files must be recognized by backupNameRegex
+	if !backupNameRegex.MatchString("@auto_pb_backup_20270101030000.zip") {
+		t.Fatalf("backupNameRegex must accept PocketBase @auto_pb_backup_ prefix")
+	}
+	if manualBackupNameRegex.MatchString("@auto_pb_backup_20270101030000.zip") {
+		t.Fatalf("manualBackupNameRegex should keep rejecting @ prefix")
+	}
+
+	// 2. GFM table alignment must emit CSP-safe class instead of inline style
+	r := newRenderer()
+	tblMD := "| 左 | 中 | 右 |\n|:---|:---:|---:|\n| a | b | c |"
+	tblHTML, _, err := r.Render(tblMD)
+	if err != nil {
+		t.Fatalf("render table: %v", err)
+	}
+	ts := string(tblHTML)
+	if strings.Contains(ts, `style="text-align:`) {
+		t.Fatalf("inline table alignment style violates strict CSP: %s", ts)
+	}
+	if !strings.Contains(ts, `class="ta-center"`) || !strings.Contains(ts, `class="ta-right"`) {
+		t.Fatalf("expected CSP-safe alignment classes, got: %s", ts)
+	}
+
+	// 3. Caption filter should not suppress real words like photography / abcdef
+	if !isMeaningfulCaption("photography") || !isMeaningfulCaption("abcdef") {
+		t.Fatalf("caption filter falsely suppressed legitimate captions")
+	}
+	if isMeaningfulCaption("IMG_20270101.jpg") || isMeaningfulCaption("photo_01") || isMeaningfulCaption("98981948b40d482b") {
+		t.Fatalf("caption filter failed to reject auto-generated filename/hash")
+	}
+
+	// 4. Inline link validator must reject backslash and control chars
+	if safe, _ := isSafeInlineLinkURL(`/\evil.com`); safe != "" {
+		t.Fatalf("backslash path should be rejected, got %q", safe)
+	}
+	if safe, _ := isSafeInlineLinkURL("/ok\x00path"); safe != "" {
+		t.Fatalf("control char path should be rejected, got %q", safe)
+	}
+
+	// 5. Anonymous homepage must render HomeIntroHTML (ActiveVis must be empty for guests)
+	app := newTestApp(t)
+	cfg := &Config{SiteTitle: "Notes", SiteSubtitle: "Sub"}
+	srv, err := newServer(cfg, templatesFS, staticFS)
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	if err := srv.saveSiteSettings(app, SiteSettings{
+		Title:     "Notes",
+		HomeIntro: "欢迎来到我的技术博客。",
+		PageSize:  20,
+	}); err != nil {
+		t.Fatalf("saveSiteSettings: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	ev := &core.RequestEvent{}
+	ev.App = app
+	ev.Request = req
+	ev.Response = rec
+	if err := srv.handleIndex(ev); err != nil {
+		t.Fatalf("handleIndex: %v", err)
+	}
+	if !strings.Contains(rec.Body.String(), "欢迎来到我的技术博客。") {
+		t.Fatalf("anonymous homepage did not render HomeIntroHTML:\n%s", rec.Body.String())
+	}
+}

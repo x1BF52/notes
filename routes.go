@@ -231,7 +231,7 @@ func safeAdminURL(raw string) (string, bool) {
 	}
 	in := u.Query()
 	out := url.Values{}
-	if tab := strings.TrimSpace(in.Get("tab")); tab == "posts" || tab == "settings" || tab == "backups" {
+	if tab := strings.TrimSpace(in.Get("tab")); tab == "posts" || tab == "settings" || tab == "images" || tab == "backups" {
 		out.Set("tab", tab)
 	}
 	if f := strings.TrimSpace(in.Get("filter")); f == "public" || f == "private" || f == "pinned" {
@@ -320,11 +320,14 @@ func (s *Server) handleIndex(e *core.RequestEvent) error {
 	base.ActiveNav = "home"
 	q := truncateRunes(strings.TrimSpace(e.Request.URL.Query().Get("q")), maxQueryRunes)
 	tag := truncateRunes(strings.TrimSpace(e.Request.URL.Query().Get("tag")), maxTagRunes)
-	vis := strings.TrimSpace(e.Request.URL.Query().Get("vis"))
+	rawVis := strings.TrimSpace(e.Request.URL.Query().Get("vis"))
+	queryVis := ""
+	activeVis := ""
 	if owner == nil {
-		vis = "public"
-	} else if vis != "public" && vis != "private" {
-		vis = ""
+		queryVis = "public"
+	} else if rawVis == "public" || rawVis == "private" {
+		queryVis = rawVis
+		activeVis = rawVis
 	}
 	pageSize := st.PageSize
 	if pageSize < minHomePageSize || pageSize > maxHomePageSize {
@@ -351,7 +354,7 @@ func (s *Server) handleIndex(e *core.RequestEvent) error {
 	res, err := listPostsPage(e.App, ListOptions{
 		Query:          q,
 		Tag:            tag,
-		Visibility:     vis,
+		Visibility:     queryVis,
 		IncludePrivate: owner != nil,
 		SkipSnippet:    q == "",
 		Limit:          pageSize,
@@ -407,7 +410,7 @@ func (s *Server) handleIndex(e *core.RequestEvent) error {
 		MoreTags:     moreTags,
 		ActiveInMore: activeInMore,
 		ActiveTag:    tag,
-		ActiveVis:    vis,
+		ActiveVis:    activeVis,
 		TotalShown:   len(res.Posts),
 		Page:         page,
 		PrevPage:     page - 1,
@@ -532,9 +535,18 @@ func (s *Server) handleLogout(e *core.RequestEvent) error {
 	if !s.cfg.verifyCSRFForm(e.Request, cookieVal) {
 		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
 	}
-	// Rotate PocketBase tokenKey so the logged-out JWT is immediately invalidated server-side.
-	owner.RefreshTokenKey()
-	if err := e.App.Save(owner); err != nil {
+	// Rotate PocketBase tokenKey inside a transaction on the freshest owner record
+	// so a concurrent password change can never be overwritten with an older password hash.
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		fresh, err := txApp.FindAuthRecordByToken(cookieVal, core.TokenTypeAuth)
+		if err != nil || !isOwnerRecord(fresh) || fresh.Id != owner.Id {
+			// Already invalidated by another logout or password change; nothing to write.
+			return nil
+		}
+		fresh.RefreshTokenKey()
+		return txApp.Save(fresh)
+	})
+	if err != nil {
 		return s.textResp(e, http.StatusInternalServerError, "logout failed", true)
 	}
 	s.cfg.clearOwnerCookie(e)
@@ -570,6 +582,8 @@ func (s *Server) handleNewPage(e *core.RequestEvent) error {
 	}, true)
 }
 
+const maxEditorFormBytes int64 = 2 << 20 // 2 MiB: accommodates URL-encoded 512 KiB CJK Markdown body
+
 func (s *Server) handleNewSubmit(e *core.RequestEvent) error {
 	siteTitle, _ := s.siteMeta()
 	base, owner, cookieVal := s.baseData(e, "新建文章 · "+siteTitle)
@@ -578,7 +592,7 @@ func (s *Server) handleNewSubmit(e *core.RequestEvent) error {
 	if owner == nil {
 		return e.Redirect(http.StatusSeeOther, "/login?next=/new")
 	}
-	if code, err := parseLimitedForm(e, s.cfg.MaxBodyBytes); err != nil {
+	if code, err := parseLimitedForm(e, maxEditorFormBytes); err != nil {
 		return s.textResp(e, code, err.Error(), true)
 	}
 	if !s.cfg.verifyCSRFForm(e.Request, cookieVal) {
@@ -662,21 +676,13 @@ func (s *Server) handleEditSubmit(e *core.RequestEvent) error {
 	if owner == nil {
 		return e.Redirect(http.StatusSeeOther, "/login")
 	}
-	if code, err := parseLimitedForm(e, s.cfg.MaxBodyBytes); err != nil {
+	if code, err := parseLimitedForm(e, maxEditorFormBytes); err != nil {
 		return s.textResp(e, code, err.Error(), true)
 	}
 	if !s.cfg.verifyCSRFForm(e.Request, cookieVal) {
 		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
 	}
 	origSlug := e.Request.PathValue("slug")
-	_, existing, err := getPostBySlug(e.App, origSlug, true)
-	if err != nil {
-		if errors.Is(err, errNotFound) {
-			return s.textResp(e, http.StatusNotFound, "404 page not found", true)
-		}
-		return s.textResp(e, http.StatusInternalServerError, "failed to load post", true)
-	}
-
 	in := PostInput{
 		Slug:       e.Request.PostForm.Get("slug"),
 		Title:      e.Request.PostForm.Get("title"),
@@ -688,20 +694,50 @@ func (s *Server) handleEditSubmit(e *core.RequestEvent) error {
 	}
 
 	// Guard against stale browser tab overwriting concurrent Agent/other-device updates.
-	// Only an explicit force_overwrite submission matching the observed server_updated can proceed.
+	// Read, conflict check, and save execute atomically inside a single DB transaction.
 	origUpdated := strings.TrimSpace(e.Request.PostForm.Get("orig_updated"))
-	curUpdated := existing.GetString("updated")
 	forceOverwrite := e.Request.PostForm.Get("force_overwrite") == "1"
 	serverUpdatedAck := strings.TrimSpace(e.Request.PostForm.Get("server_updated"))
 
-	hasConflict := origUpdated != "" && curUpdated != "" && origUpdated != curUpdated
-	if hasConflict && !(forceOverwrite && serverUpdatedAck == curUpdated) {
+	var (
+		post          *Post
+		conflict      bool
+		serverUpdated string
+		notFound      bool
+	)
+	txErr := e.App.RunInTransaction(func(txApp core.App) error {
+		_, existing, err := getPostBySlug(txApp, origSlug, true)
+		if err != nil {
+			if errors.Is(err, errNotFound) {
+				notFound = true
+				return nil
+			}
+			return err
+		}
+		curUpdated := existing.GetString("updated")
+		hasConflict := curUpdated != "" && origUpdated != curUpdated
+		if hasConflict && !(forceOverwrite && serverUpdatedAck == curUpdated) {
+			conflict = true
+			serverUpdated = curUpdated
+			return nil
+		}
+		p, err := savePost(txApp, existing, in)
+		if err != nil {
+			return err
+		}
+		post = p
+		return nil
+	})
+	if notFound {
+		return s.textResp(e, http.StatusNotFound, "404 page not found", true)
+	}
+	if conflict {
 		return s.renderPage(e, http.StatusConflict, "edit.html", editView{
 			baseView:       base,
 			IsNew:          false,
 			OrigSlug:       origSlug,
 			OrigUpdated:    origUpdated,
-			ServerUpdated:  curUpdated,
+			ServerUpdated:  serverUpdated,
 			Conflict:       true,
 			Dirty:          true,
 			HasImageUpload: s.cfg.NodeImageAPIKey != "",
@@ -716,10 +752,8 @@ func (s *Server) handleEditSubmit(e *core.RequestEvent) error {
 			},
 		}, true)
 	}
-
-	post, err := savePost(e.App, existing, in)
-	if err != nil {
-		base.Error = friendlySaveError(err)
+	if txErr != nil {
+		base.Error = friendlySaveError(txErr)
 		return s.renderPage(e, http.StatusBadRequest, "edit.html", editView{
 			baseView:       base,
 			IsNew:          false,
@@ -775,25 +809,28 @@ func (s *Server) handleToggleVisibility(e *core.RequestEvent) error {
 		return s.textResp(e, http.StatusForbidden, "invalid csrf token", true)
 	}
 	slug := e.Request.PathValue("slug")
-	_, rec, err := getPostBySlug(e.App, slug, true)
+	target := strings.ToLower(strings.TrimSpace(e.Request.PostForm.Get("target")))
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		_, rec, err := getPostBySlug(txApp, slug, true)
+		if err != nil {
+			return err
+		}
+		var next string
+		if target == "public" || target == "private" {
+			next = target
+		} else {
+			next = "public"
+			if rec.GetString("visibility") == "public" {
+				next = "private"
+			}
+		}
+		rec.Set("visibility", next)
+		return txApp.Save(rec)
+	})
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			return s.textResp(e, http.StatusNotFound, "not found", true)
 		}
-		return s.textResp(e, http.StatusInternalServerError, "failed to load post", true)
-	}
-	target := strings.ToLower(strings.TrimSpace(e.Request.PostForm.Get("target")))
-	var next string
-	if target == "public" || target == "private" {
-		next = target
-	} else {
-		next = "public"
-		if rec.GetString("visibility") == "public" {
-			next = "private"
-		}
-	}
-	rec.Set("visibility", next)
-	if err := e.App.Save(rec); err != nil {
 		return s.textResp(e, http.StatusInternalServerError, "failed to update visibility", true)
 	}
 	back := safeRedirectTarget(e.Request.PostForm.Get("next"), slug)
@@ -1040,13 +1077,25 @@ func (s *Server) handleAgentUpsert(e *core.RequestEvent) error {
 	if err := s.decodeAgentJSON(e, &req); err != nil {
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 	}
-	existingPost, existingRec, err := getPostBySlug(e.App, slug, true)
-	if err != nil && !errors.Is(err, errNotFound) {
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to load post"})
-	}
 
-	in := mergeUpsertInput(slug, existingPost, req)
-	post, err := savePost(e.App, existingRec, in)
+	var (
+		post    *Post
+		existed bool
+	)
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		existingPost, existingRec, err := getPostBySlug(txApp, slug, true)
+		if err != nil && !errors.Is(err, errNotFound) {
+			return err
+		}
+		existed = existingRec != nil
+		in := mergeUpsertInput(slug, existingPost, req)
+		p, err := savePost(txApp, existingRec, in)
+		if err != nil {
+			return err
+		}
+		post = p
+		return nil
+	})
 	if err != nil {
 		code := http.StatusBadRequest
 		if errors.Is(err, errSlugConflict) {
@@ -1055,7 +1104,7 @@ func (s *Server) handleAgentUpsert(e *core.RequestEvent) error {
 		return e.JSON(code, map[string]string{"error": err.Error()})
 	}
 	status := http.StatusCreated
-	if existingRec != nil {
+	if existed {
 		status = http.StatusOK
 	}
 	return e.JSON(status, post)
@@ -1066,52 +1115,62 @@ func (s *Server) handleAgentPatch(e *core.RequestEvent) error {
 		return nil
 	}
 	slug := e.Request.PathValue("slug")
-	cur, existing, err := getPostBySlug(e.App, slug, true)
-	if err != nil {
-		if errors.Is(err, errNotFound) {
-			return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
-		}
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to load post"})
-	}
 	var req agentPatchReq
 	if err := s.decodeAgentJSON(e, &req); err != nil {
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
-	}
-
-	in := PostInput{
-		Slug:       cur.Slug,
-		Title:      cur.Title,
-		Summary:    cur.Summary,
-		Content:    cur.Content,
-		Tags:       cur.Tags,
-		Visibility: cur.Visibility,
-		Pinned:     cur.Pinned,
-	}
-	if req.Title != nil {
-		in.Title = *req.Title
-	}
-	if req.Summary != nil {
-		in.Summary = *req.Summary
-	}
-	if req.Content != nil {
-		in.Content = *req.Content
-	}
-	if req.Tags != nil {
-		in.Tags = *req.Tags
 	}
 	if req.Visibility != nil {
 		v := strings.ToLower(strings.TrimSpace(*req.Visibility))
 		if v != "public" && v != "private" {
 			return e.JSON(http.StatusBadRequest, map[string]string{"error": "visibility must be public or private"})
 		}
-		in.Visibility = v
-	}
-	if req.Pinned != nil {
-		in.Pinned = *req.Pinned
+		*req.Visibility = v
 	}
 
-	post, err := savePost(e.App, existing, in)
+	var post *Post
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		cur, existing, err := getPostBySlug(txApp, slug, true)
+		if err != nil {
+			return err
+		}
+		in := PostInput{
+			Slug:       cur.Slug,
+			Title:      cur.Title,
+			Summary:    cur.Summary,
+			Content:    cur.Content,
+			Tags:       cur.Tags,
+			Visibility: cur.Visibility,
+			Pinned:     cur.Pinned,
+		}
+		if req.Title != nil {
+			in.Title = *req.Title
+		}
+		if req.Summary != nil {
+			in.Summary = *req.Summary
+		}
+		if req.Content != nil {
+			in.Content = *req.Content
+		}
+		if req.Tags != nil {
+			in.Tags = *req.Tags
+		}
+		if req.Visibility != nil {
+			in.Visibility = *req.Visibility
+		}
+		if req.Pinned != nil {
+			in.Pinned = *req.Pinned
+		}
+		p, err := savePost(txApp, existing, in)
+		if err != nil {
+			return err
+		}
+		post = p
+		return nil
+	})
 	if err != nil {
+		if errors.Is(err, errNotFound) {
+			return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
+		}
 		code := http.StatusBadRequest
 		if errors.Is(err, errSlugConflict) {
 			code = http.StatusConflict
