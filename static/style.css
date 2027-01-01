@@ -297,7 +297,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 20px;
   font-size: 0.92rem;
 }
-.nav-menu a { color: var(--muted); padding: 4px 0; border-bottom: 2px solid transparent; }
+.nav-menu a {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
+  color: var(--muted);
+  padding: 4px 0;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+}
 .nav-menu a:hover { color: var(--accent); }
 .nav-menu a.is-active { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
 
@@ -321,6 +329,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-family: inherit;
   font-size: 0.82rem;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
 }
 .mobile-write-btn {
@@ -425,11 +434,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .alert-ok { border: 1px solid var(--pub-bd); color: var(--pub-fg); background: var(--pub-bg); }
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 0.72rem;
   font-weight: 600;
-  line-height: 1.3;
-  padding: 1px 6px;
+  line-height: 1;
+  padding: 3px 6px;
   border-radius: 3px;
   border: 1px solid transparent;
   vertical-align: middle;
@@ -451,6 +462,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-size: 0.88rem;
   font-family: inherit;
   font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.14s ease, background 0.14s ease;
@@ -487,8 +499,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .page-navigator a:hover { color: var(--title); }
 .page-navigator .current span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
   color: var(--title);
   font-weight: 700;
+  border-top: 2px solid transparent;
   border-bottom: 2px solid var(--title);
   padding: 4px 4px;
 }
@@ -555,7 +571,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   line-height: 1.4;
   color: var(--title);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 7px;
 }
@@ -653,15 +669,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .search-box input[type="search"] {
   flex: 1;
   min-width: 0;
+  height: 34px;
   border: none;
   background: transparent;
   color: var(--title);
-  padding: 6px 2px;
-  font-size: 16px;
+  padding: 0 2px;
+  font-size: 0.875rem;
+  line-height: 1.4;
   font-family: inherit;
   outline: none;
 }
-.search-box input::placeholder { color: var(--meta); font-size: 0.85rem; }
+.search-box input::placeholder { color: var(--meta); font-size: inherit; }
 .search-submit {
   display: inline-flex;
   align-items: center;
@@ -689,8 +707,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 2px;
 }
 .vis-seg a {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0 10px;
   font-size: 0.82rem;
+  line-height: 1;
   color: var(--muted);
   border-radius: 3px;
 }
@@ -712,11 +735,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .tag-row {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   padding: 5px 10px;
   margin: 0;
   border-radius: 6px;
+  line-height: 1.35;
   color: var(--muted);
 }
 .tag-row:hover { color: var(--accent); background: var(--surface); }
@@ -791,12 +815,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .mtag-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 3px 9px;
+  min-height: 26px;
+  padding: 0 9px;
   border-radius: 5px;
   background: var(--surface);
   color: var(--muted);
   font-size: 0.8rem;
+  line-height: 1;
   white-space: nowrap;
 }
 .mtag-chip span {
@@ -857,9 +884,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 10px;
 }
 .article-edit-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
   font-size: 0.84rem;
+  line-height: 1;
   color: var(--muted);
-  padding: 3px 10px;
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
   background: var(--bg);
@@ -1033,9 +1065,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   user-select: none;
 }
 .copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--sans);
   font-size: 0.74rem;
-  padding: 2px 9px;
+  line-height: 1;
+  padding: 0 9px;
   min-height: 24px;
   border-radius: 4px;
   border: 1px solid transparent;
@@ -1522,7 +1558,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .mono-num { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
 .backup-name code { font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
 
-.row-title-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.row-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .row-title { color: var(--title); font-weight: 700; word-break: break-word; }
 .row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row-sub {
@@ -1541,22 +1577,26 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .op-primary {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 32px;
   padding: 0 9px;
   border-radius: 4px;
   color: var(--title);
   font-weight: 500;
+  line-height: 1;
 }
 .op-primary:hover { background: var(--surface-hover); }
 .op-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 32px;
   padding: 0 9px;
   border-radius: 4px;
   background: none;
   border: none;
   font: inherit;
+  line-height: 1;
   cursor: pointer;
   color: var(--muted);
 }
@@ -1810,6 +1850,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   }
   #secondary { display: none; }
   .mobile-controls { display: block; }
+  .search-box input[type="search"] { font-size: 16px; height: 38px; }
 
   .post { padding: 0 0 12px; margin: 0 0 12px; }
   .post-title { font-size: 1.08rem; }
