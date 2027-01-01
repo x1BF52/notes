@@ -372,6 +372,126 @@
     });
   });
 
+  // 5b1. Client-side PNG/JPEG -> WebP conversion before upload (zero server CPU/RAM cost)
+  const MAX_RAW_CONVERT_BYTES = 30 * 1024 * 1024;
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+  const MAX_CANVAS_DIM = 16384;
+  const MAX_CANVAS_PIXELS = 16 * 1024 * 1024; // Safe ceiling for iOS Safari canvas memory
+
+  const isConvertibleToWebP = (file) => {
+    if (!file) return false;
+    if (file.type === "image/png" || file.type === "image/jpeg") return true;
+    return !file.type && /\.(png|jpe?g)$/i.test(file.name || "");
+  };
+
+  const replaceExtWithWebP = (name) => {
+    const clean = (name || "image").trim();
+    const base = clean.replace(/\.(png|jpe?g|bmp|tiff?)$/i, "") || "image";
+    return base + ".webp";
+  };
+
+  // Detect APNG by scanning PNG chunks before IDAT for an acTL chunk (avoid flattening animated PNGs)
+  const isAnimatedPNG = async (file) => {
+    if (!file || typeof file.slice !== "function" || typeof file.slice(0, 1).arrayBuffer !== "function") {
+      return false;
+    }
+    try {
+      const buf = await file.slice(0, 4096).arrayBuffer();
+      const b = new Uint8Array(buf);
+      if (b.length < 33 || b[0] !== 0x89 || b[1] !== 0x50 || b[2] !== 0x4e || b[3] !== 0x47) {
+        return false;
+      }
+      let offset = 8;
+      while (offset + 8 <= b.length) {
+        const len = ((b[offset] << 24) | (b[offset + 1] << 16) | (b[offset + 2] << 8) | b[offset + 3]) >>> 0;
+        const t0 = b[offset + 4], t1 = b[offset + 5], t2 = b[offset + 6], t3 = b[offset + 7];
+        // "acTL"
+        if (t0 === 0x61 && t1 === 0x63 && t2 === 0x54 && t3 === 0x4c) return true;
+        // "IDAT" (acTL must appear before first IDAT)
+        if (t0 === 0x49 && t1 === 0x44 && t2 === 0x41 && t3 === 0x54) return false;
+        offset += 12 + len;
+      }
+    } catch (_) {}
+    return false;
+  };
+
+  const maybeConvertToWebP = async (file) => {
+    const origName = (file && file.name) || (file && file.type === "image/jpeg" ? "image.jpg" : "image.png");
+    if (!isConvertibleToWebP(file) || file.size === 0 || file.size > MAX_RAW_CONVERT_BYTES) {
+      return { file, name: origName };
+    }
+    if ((file.type === "image/png" || /\.png$/i.test(origName)) && (await isAnimatedPNG(file))) {
+      return { file, name: origName };
+    }
+
+    let bitmap = null;
+    let objURL = "";
+    let canvas = null;
+    try {
+      let src = null;
+      let w = 0;
+      let h = 0;
+      if (typeof window.createImageBitmap === "function") {
+        try {
+          bitmap = await window.createImageBitmap(file, { imageOrientation: "from-image" });
+        } catch (_) {
+          bitmap = await window.createImageBitmap(file);
+        }
+        src = bitmap;
+        w = bitmap.width;
+        h = bitmap.height;
+      } else {
+        objURL = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = objURL;
+        });
+        src = img;
+        w = img.naturalWidth || img.width;
+        h = img.naturalHeight || img.height;
+      }
+      if (!w || !h || w > MAX_CANVAS_DIM || h > MAX_CANVAS_DIM || w * h > MAX_CANVAS_PIXELS) {
+        return { file, name: origName };
+      }
+
+      canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return { file, name: origName };
+      ctx.drawImage(src, 0, 0, w, h);
+
+      const blob = await new Promise((resolve) => {
+        let settled = false;
+        const done = (v) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(v);
+        };
+        const timer = window.setTimeout(() => done(null), 15000);
+        try {
+          canvas.toBlob(done, "image/webp", 0.9);
+        } catch (_) {
+          done(null);
+        }
+      });
+
+      if (blob && blob.type === "image/webp" && blob.size > 0 && blob.size < file.size) {
+        return { file: blob, name: replaceExtWithWebP(origName) };
+      }
+    } catch (_) {
+      // Fallback to original file silently
+    } finally {
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
+      if (objURL) URL.revokeObjectURL(objURL);
+    }
+    return { file, name: origName };
+  };
+
   // 5b2. Admin NodeImage direct public uploader
   const adminUploadBtn = document.getElementById("admin-upload-btn");
   const adminImageInput = document.getElementById("admin-image-input");
@@ -384,18 +504,23 @@
     adminImageInput.addEventListener("change", async () => {
       const file = adminImageInput.files && adminImageInput.files[0];
       if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        window.alert("图片过大（最大支持 10 MB）。");
+      const convertible = isConvertibleToWebP(file);
+      if ((!convertible && file.size > MAX_UPLOAD_BYTES) || file.size > MAX_RAW_CONVERT_BYTES) {
+        window.alert(convertible ? "原图过大（请控制在 30 MB 以内，转 WebP 后不超过 10 MB）。" : "图片过大（最大支持 10 MB）。");
         return;
       }
       adminUploadBtn.disabled = true;
       if (adminUploadStatus) {
-        adminUploadStatus.textContent = "正在上传…";
+        adminUploadStatus.textContent = "正在处理并上传…";
         adminUploadStatus.className = "save-status is-dirty";
       }
       try {
+        const prepared = await maybeConvertToWebP(file);
+        if (prepared.file.size > MAX_UPLOAD_BYTES) {
+          throw new Error("转码后图片仍超过 10 MB");
+        }
         const fd = new FormData();
-        fd.append("image", file, file.name || "image.png");
+        fd.append("image", prepared.file, prepared.name);
         const res = await fetch("/upload-image", {
           method: "POST",
           headers: { "X-CSRF-Token": adminUploadBtn.getAttribute("data-csrf") || "" },
@@ -762,8 +887,9 @@
         }
         return;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        window.alert("图片过大（最大支持 10 MB）。");
+      const convertible = isConvertibleToWebP(file);
+      if ((!convertible && file.size > MAX_UPLOAD_BYTES) || file.size > MAX_RAW_CONVERT_BYTES) {
+        window.alert(convertible ? "原图过大（请控制在 30 MB 以内，转 WebP 后不超过 10 MB）。" : "图片过大（最大支持 10 MB）。");
         return;
       }
       if (isPrivateSelected()) {
@@ -773,6 +899,7 @@
 
       uploading = true;
       uploadBtn.disabled = true;
+      const wasDirty = dirty;
       const origLabel = uploadLabelEl ? uploadLabelEl.textContent : uploadBtn.textContent;
       setUploadBtnLabel("上传中…");
       if (saveStatus) {
@@ -784,8 +911,18 @@
       const savedSelection = insertAtCursor(placeholder);
 
       try {
+        const prepared = await maybeConvertToWebP(file);
+        if (prepared.file.size > MAX_UPLOAD_BYTES) {
+          if (replaceToken(placeholder, savedSelection, false)) dirty = wasDirty;
+          window.alert("转码后图片仍超过 10 MB，请压缩后再试。");
+          if (saveStatus) {
+            saveStatus.textContent = "图片过大";
+            saveStatus.className = "save-status is-warn";
+          }
+          return;
+        }
         const fd = new FormData();
-        fd.append("image", file, file.name || "image.png");
+        fd.append("image", prepared.file, prepared.name);
         const res = await fetch("/upload-image", {
           method: "POST",
           headers: { "X-CSRF-Token": csrfInput.value },
@@ -794,7 +931,7 @@
         let data = {};
         try { data = await res.json(); } catch (_) {}
         if (!res.ok || !data.url) {
-          replaceToken(placeholder, savedSelection, false);
+          if (replaceToken(placeholder, savedSelection, false)) dirty = wasDirty;
           window.alert("上传失败：" + (data.error || ("HTTP " + res.status)));
           if (saveStatus) {
             saveStatus.textContent = "上传失败";
@@ -809,7 +946,7 @@
           saveStatus.className = "save-status is-dirty";
         }
       } catch (_) {
-        replaceToken(placeholder, savedSelection, false);
+        if (replaceToken(placeholder, savedSelection, false)) dirty = wasDirty;
         window.alert("上传请求异常，请检查网络后重试。");
         if (saveStatus) {
           saveStatus.textContent = "上传异常";
