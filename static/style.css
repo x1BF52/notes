@@ -175,7 +175,7 @@ html {
 
 body {
   margin: 0;
-  padding-top: 46px;
+  padding-top: 48px;
   background: var(--page-bg);
   color: var(--text);
   font-family: var(--sans);
@@ -218,17 +218,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 .container {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 0 24px;
 }
-.container-article { max-width: 1200px; }
-.container-admin { max-width: 1240px; }
-.container-editor { max-width: 1040px; }
+.container-article { max-width: 1160px; }
+.container-admin { max-width: 1160px; }
+.container-editor { max-width: 1060px; }
 
 /* === 3. Header & Mobile Drawer === */
 #header {
-  border-bottom: 1px solid transparent;
+  border-bottom: 1px solid var(--border);
   background: var(--header-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -241,7 +241,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   transition: border-color 0.16s ease;
 }
 #header.is-scrolled {
-  border-bottom-color: var(--border);
+  border-bottom-color: var(--border-strong);
 }
 
 .header-inner {
@@ -249,7 +249,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  height: 46px;
+  height: 48px;
 }
 
 .site-name {
@@ -409,7 +409,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* === 4. Body & Shared Components === */
 #body {
   flex: 1;
-  padding: 16px 0 52px;
+  padding: 20px 0 52px;
 }
 
 .alert {
@@ -509,7 +509,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* === 5. Public Index Layout (2-Column) === */
 .index-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-columns: minmax(0, 1fr) 244px;
   gap: 48px;
   align-items: start;
 }
@@ -868,7 +868,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .article-aside-spacer { min-width: 0; }
 .article-aside-fixed {
   position: fixed;
-  top: 62px;
+  top: 68px;
   left: 0;
   right: 0;
   z-index: 10;
@@ -1697,19 +1697,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .footer-links a:hover { color: var(--title); text-decoration: underline; }
 
 /* === 12. Multi-Breakpoint Responsive Rules === */
-/* Widescreen desktop (1440px+): wider canvas, comfortable reading width, TOC docked right with breathing room */
+/* Widescreen desktop (1400px+): unified canvas width across Home, Article & Admin */
 @media (min-width: 1400px) {
-  .container { max-width: 1260px; }
-  .container-article { max-width: 1380px; }
-  .container-admin { max-width: 1360px; }
+  .container,
+  .container-article,
+  .container-admin { max-width: 1320px; }
   .container-editor { max-width: 1140px; }
   .index-layout {
     grid-template-columns: minmax(0, 1fr) 264px;
     gap: 64px;
   }
   .article-layout {
-    grid-template-columns: minmax(0, 940px) 264px;
-    gap: 80px;
+    grid-template-columns: minmax(0, 920px) 264px;
+    gap: 72px;
   }
   .article-aside-panel { width: 264px; }
   .article-single { max-width: 900px; }
@@ -1717,41 +1717,45 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 /* Large widescreen (1800px+, e.g. 1920x1080 / 2K) */
 @media (min-width: 1800px) {
-  .container { max-width: 1320px; }
-  .container-article { max-width: 1440px; }
+  .container,
+  .container-article,
   .container-admin { max-width: 1380px; }
   .container-editor { max-width: 1140px; }
-  .article-layout {
-    grid-template-columns: minmax(0, 960px) 276px;
-    gap: 96px;
+  .index-layout {
+    grid-template-columns: minmax(0, 1fr) 272px;
+    gap: 72px;
   }
-  .article-aside-panel { width: 276px; }
+  .article-layout {
+    grid-template-columns: minmax(0, 960px) 272px;
+    gap: 88px;
+  }
+  .article-aside-panel { width: 272px; }
 }
 
 /* Compact desktop / tablet landscape */
 @media (max-width: 1079px) {
   .index-layout {
-    grid-template-columns: minmax(0, 1fr) 220px;
+    grid-template-columns: minmax(0, 1fr) 216px;
     gap: 32px;
   }
   .article-layout {
-    grid-template-columns: minmax(0, 1fr) 208px;
+    grid-template-columns: minmax(0, 1fr) 216px;
     gap: 32px;
   }
-  .article-aside-panel { width: 208px; }
+  .article-aside-panel { width: 216px; }
 }
 
 /* Tablet portrait & mobile */
 @media (max-width: 859px) {
-  body { padding-top: 46px; overflow-x: clip; }
+  body { padding-top: 48px; overflow-x: clip; }
   .container { padding: 0 16px; }
-  .header-inner { height: 46px; }
+  .header-inner { height: 48px; }
   .site-desc { display: none; }
   #nav { display: none; }
   .mobile-write-btn, .mobile-pill-btn { display: inline-flex; }
   .nav-switch { display: inline-block; }
 
-  #body { padding: 12px 0 44px; }
+  #body { padding: 14px 0 44px; }
 
   .index-layout, .article-layout {
     grid-template-columns: 1fr;

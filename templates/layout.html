@@ -10,7 +10,7 @@
 </head>
 <body>
   <header id="header">
-    <div class="container{{if .ContainerClass}} {{.ContainerClass}}{{end}} header-inner">
+    <div class="container header-inner">
       <div class="site-name">
         <a id="logo" href="/">{{.SiteTitle}}</a>
         {{if .SiteSubtitle}}<span class="site-desc">{{.SiteSubtitle}}</span>{{end}}
@@ -74,7 +74,7 @@
   </div>
 
   <footer id="footer">
-    <div class="container{{if .ContainerClass}} {{.ContainerClass}}{{end}} footer-inner">
+    <div class="container footer-inner">
       <span class="footer-copy">{{if .FooterHTML}}{{.FooterHTML}}{{else}}&copy; {{.SiteTitle}}{{end}}</span>
       {{if .IsOwner}}
       <span class="footer-links">
