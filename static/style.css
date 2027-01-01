@@ -409,7 +409,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* === 4. Body & Shared Components === */
 #body {
   flex: 1;
-  padding: 20px 0 52px;
+  padding: 12px 0 52px;
 }
 
 .alert {
@@ -823,6 +823,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 5px;
   color: var(--muted);
 }
+.article-back .ui-ico { margin-left: -2px; }
 .article-back a:hover { color: var(--accent); }
 
 .article-header {
@@ -868,7 +869,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .article-aside-spacer { min-width: 0; }
 .article-aside-fixed {
   position: fixed;
-  top: 68px;
+  top: 60px;
   left: 0;
   right: 0;
   z-index: 10;
@@ -1755,7 +1756,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .mobile-write-btn, .mobile-pill-btn { display: inline-flex; }
   .nav-switch { display: inline-block; }
 
-  #body { padding: 14px 0 44px; }
+  #body { padding: 10px 0 44px; }
 
   .index-layout, .article-layout {
     grid-template-columns: 1fr;
