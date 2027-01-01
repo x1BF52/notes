@@ -486,21 +486,28 @@
 
   // 5c. Adaptive single-row tag clamping on post lists (keeps at least MIN_LIST_TAGS visible on ultra-narrow screens)
   const MIN_LIST_TAGS = 2;
-  const clampMetaList = (meta) => {
+  const clampMetaList = (meta, force) => {
     if (!meta || meta.dataset.tagExpanded === "1") return;
     const tagBox = meta.querySelector(".meta-tags");
     if (!tagBox) return;
     const links = Array.from(tagBox.querySelectorAll("a"));
+    const anchor = meta.querySelector("time") || links[0];
+    if (!anchor || anchor.getBoundingClientRect().height === 0) return;
+
+    const metaWidth = Math.round(meta.getBoundingClientRect().width);
+    if (metaWidth === 0) return;
+    if (!force && meta.dataset.tagClampWidth === String(metaWidth)) return;
+    meta.dataset.tagClampWidth = String(metaWidth);
+
     const oldBtn = tagBox.querySelector(".meta-tags-more");
     if (oldBtn) oldBtn.remove();
     links.forEach((a) => { a.hidden = false; });
     if (links.length <= MIN_LIST_TAGS) return;
 
-    const anchor = meta.querySelector("time") || links[0];
-    const anchorRect = anchor.getBoundingClientRect();
-    if (anchorRect.height === 0) return;
-    const rowTop = anchorRect.top;
-    const fitsSingleRow = (el) => el.getBoundingClientRect().top <= rowTop + 4;
+    const fitsSingleRow = (el) => {
+      const aRect = anchor.getBoundingClientRect();
+      return el.getBoundingClientRect().top < aRect.top + Math.max(4, aRect.height * 0.65);
+    };
 
     if (links.every(fitsSingleRow)) return;
 
@@ -526,21 +533,30 @@
         break;
       }
     }
-    if (visibleCount === links.length) {
-      btn.remove();
-    }
   };
 
   const clampableMetas = Array.from(document.querySelectorAll('.post-meta[data-tag-clamp="1"]'));
   if (clampableMetas.length > 0) {
-    const runClampAll = () => clampableMetas.forEach(clampMetaList);
-    runClampAll();
-    window.addEventListener("load", runClampAll, { once: true });
-    let resizeTimer = 0;
-    window.addEventListener("resize", () => {
-      window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(runClampAll, 80);
-    }, { passive: true });
+    const runClampAll = (force) => clampableMetas.forEach((m) => clampMetaList(m, force));
+    runClampAll(true);
+    window.addEventListener("load", () => runClampAll(true), { once: true });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => runClampAll(true)).catch(() => {});
+    }
+    if ("ResizeObserver" in window) {
+      const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          clampMetaList(entry.target, false);
+        }
+      });
+      clampableMetas.forEach((m) => ro.observe(m));
+    } else {
+      let resizeTimer = 0;
+      window.addEventListener("resize", () => {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => runClampAll(false), 80);
+      }, { passive: true });
+    }
   }
 
   // 6. Markdown editor helpers (safe draft guard, in-place Ctrl+S, AbortController preview)
