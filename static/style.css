@@ -7,7 +7,7 @@
   color-scheme: light;
   --page-bg: #f6f6f6;
   --bg: #f6f6f6;
-  --header-bg: rgba(246, 246, 246, 0.9);
+  --header-bg: rgba(239, 239, 239, 0.92);
   --surface: #ededed;
   --surface-hover: #e4e4e4;
   --title: #1f1f1f;
@@ -59,7 +59,7 @@
     color-scheme: dark;
     --page-bg: #1e1e1e;
     --bg: #1e1e1e;
-    --header-bg: rgba(30, 30, 30, 0.9);
+    --header-bg: rgba(24, 24, 24, 0.92);
     --surface: #272727;
     --surface-hover: #303030;
     --title: #dadada;
@@ -109,7 +109,7 @@
   color-scheme: dark;
   --page-bg: #1e1e1e;
   --bg: #1e1e1e;
-  --header-bg: rgba(30, 30, 30, 0.9);
+  --header-bg: rgba(24, 24, 24, 0.92);
   --surface: #272727;
   --surface-hover: #303030;
   --title: #dadada;
