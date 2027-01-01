@@ -582,3 +582,40 @@ func TestFormatLocalDateTimezone(t *testing.T) {
 		t.Fatalf("expected 7 tags to split 3+4, got %d+%d", len(p7.PreviewTags(3)), len(p7.ExtraTags(3)))
 	}
 }
+
+func TestImageFigureCaptionsAndFiltering(t *testing.T) {
+	r := newRenderer()
+	md := strings.Join([]string{
+		`![主板 BIOS 编程器夹具接线图](https://cdn.example.com/a.webp)`,
+		``,
+		`![image.png](https://cdn.example.com/b.png)`,
+		``,
+		`![Screenshot_20270101_190000](https://cdn.example.com/c.png)`,
+		``,
+		`行内小图 ![小图标说明](https://cdn.example.com/d.png) 不应被包裹。`,
+		``,
+		`![A < B & C > D 实测对比](https://cdn.example.com/e.png)`,
+	}, "\n")
+
+	outHTML, _, err := r.Render(md)
+	if err != nil {
+		t.Fatalf("render failed: %v", err)
+	}
+	s := string(outHTML)
+
+	if !strings.Contains(s, `<figure class="md-figure"><img src="https://cdn.example.com/a.webp" alt="主板 BIOS 编程器夹具接线图"><figcaption>主板 BIOS 编程器夹具接线图</figcaption></figure>`) {
+		t.Fatalf("expected meaningful standalone image caption, got:\n%s", s)
+	}
+	if strings.Contains(s, `<figcaption>image.png</figcaption>`) {
+		t.Fatalf("bare filename image.png must not become figcaption:\n%s", s)
+	}
+	if strings.Contains(s, `<figcaption>Screenshot_20270101_190000</figcaption>`) {
+		t.Fatalf("auto screenshot filename must not become figcaption:\n%s", s)
+	}
+	if strings.Contains(s, `<figcaption>小图标说明</figcaption>`) {
+		t.Fatalf("inline image must not be wrapped as figure:\n%s", s)
+	}
+	if !strings.Contains(s, `<figcaption>A &lt; B &amp; C &gt; D 实测对比</figcaption>`) {
+		t.Fatalf("expected escaped caption text, got:\n%s", s)
+	}
+}

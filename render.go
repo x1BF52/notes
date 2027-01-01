@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -144,7 +145,71 @@ func (r *Renderer) Render(src string) (template.HTML, []TOCItem, error) {
 	if err := r.md.Renderer().Render(&buf, source, doc); err != nil {
 		return "", nil, err
 	}
-	return template.HTML(buf.String()), toc, nil
+	return template.HTML(enhanceImageFigures(buf.String())), toc, nil
+}
+
+var (
+	standaloneImgRe       = regexp.MustCompile(`<p>(<img\b[^>]*>)</p>`)
+	standaloneLinkedImgRe = regexp.MustCompile(`<p>(<a\b[^>]*><img\b[^>]*></a>)</p>`)
+	imgAltAttrRe          = regexp.MustCompile(`\balt="([^"]*)"`)
+	autoFilenameRe        = regexp.MustCompile(`^(?:img|dsc|pxl|mvimg|screenshot|screen_shot|snipaste|wx_camera|mmexport|pasted[_ -]?image|photo)[-_ ]?[0-9a-z_-]*$`)
+	hexOrDigitsRe         = regexp.MustCompile(`^[0-9a-f_-]{6,}$`)
+)
+
+func isMeaningfulCaption(alt string) bool {
+	s := strings.TrimSpace(alt)
+	if s == "" {
+		return false
+	}
+	low := strings.ToLower(s)
+	switch low {
+	case "image", "img", "photo", "picture", "screenshot", "paste", "pasted image", "untitled", "图片", "截图":
+		return false
+	}
+	// Bare filename with image extension and no whitespace (e.g. shot.png, 微信图片_123.jpg)
+	if !strings.ContainsAny(low, " \t\n") {
+		for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".bmp", ".heic", ".ico"} {
+			if strings.HasSuffix(low, ext) {
+				return false
+			}
+		}
+	}
+	if autoFilenameRe.MatchString(low) || hexOrDigitsRe.MatchString(low) {
+		return false
+	}
+	return true
+}
+
+func wrapStandaloneImage(inner string) string {
+	var caption string
+	if m := imgAltAttrRe.FindStringSubmatch(inner); len(m) == 2 {
+		alt := html.UnescapeString(m[1])
+		if isMeaningfulCaption(alt) {
+			caption = html.EscapeString(strings.TrimSpace(alt))
+		}
+	}
+	if caption != "" {
+		return `<figure class="md-figure">` + inner + `<figcaption>` + caption + `</figcaption></figure>`
+	}
+	return `<figure class="md-figure">` + inner + `</figure>`
+}
+
+func enhanceImageFigures(rendered string) string {
+	out := standaloneLinkedImgRe.ReplaceAllStringFunc(rendered, func(match string) string {
+		sub := standaloneLinkedImgRe.FindStringSubmatch(match)
+		if len(sub) != 2 {
+			return match
+		}
+		return wrapStandaloneImage(sub[1])
+	})
+	out = standaloneImgRe.ReplaceAllStringFunc(out, func(match string) string {
+		sub := standaloneImgRe.FindStringSubmatch(match)
+		if len(sub) != 2 {
+			return match
+		}
+		return wrapStandaloneImage(sub[1])
+	})
+	return out
 }
 
 func extractPlainText(n ast.Node, source []byte) string {

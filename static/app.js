@@ -10,14 +10,14 @@
     if (!toggleBtn) return;
     const cur = getTheme();
     if (cur === "light") {
-      toggleBtn.textContent = "☀";
       toggleBtn.title = "主题：浅色（点击切暗色）";
+      toggleBtn.setAttribute("aria-label", "当前主题：浅色，点击切换暗色");
     } else if (cur === "dark") {
-      toggleBtn.textContent = "☾";
       toggleBtn.title = "主题：暗色（点击跟随系统）";
+      toggleBtn.setAttribute("aria-label", "当前主题：暗色，点击跟随系统");
     } else {
-      toggleBtn.textContent = "◐";
       toggleBtn.title = "主题：跟随系统（点击切浅色）";
+      toggleBtn.setAttribute("aria-label", "当前主题：跟随系统，点击切换浅色");
     }
   };
   renderThemeBtn();
@@ -34,6 +34,22 @@
       }
       renderThemeBtn();
     });
+  }
+
+  // 1b. Reveal subtle header hairline only after page scrolls
+  const siteHeader = document.getElementById("header");
+  if (siteHeader) {
+    let hdrTick = false;
+    const syncHeaderBorder = () => {
+      siteHeader.classList.toggle("is-scrolled", window.scrollY > 6);
+      hdrTick = false;
+    };
+    syncHeaderBorder();
+    window.addEventListener("scroll", () => {
+      if (hdrTick) return;
+      hdrTick = true;
+      window.requestAnimationFrame(syncHeaderBorder);
+    }, { passive: true });
   }
 
   // 2. Mobile header drawer toggle + ESC / outside click close
