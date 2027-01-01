@@ -409,7 +409,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* === 4. Body & Shared Components === */
 #body {
   flex: 1;
-  padding: 32px 0 56px;
+  padding: 16px 0 52px;
 }
 
 .alert {
@@ -816,7 +816,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .post-detail { min-width: 0; }
 
-.article-back { margin-bottom: 14px; font-size: 0.86rem; }
+.article-back { margin-bottom: 10px; font-size: 0.86rem; }
 .article-back a {
   display: inline-flex;
   align-items: center;
@@ -864,24 +864,33 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   overflow-wrap: break-word;
 }
 
-/* Truly sticky borderless aside (composited to prevent Windows subpixel scroll jitter) */
-.article-aside {
-  position: sticky;
-  top: 68px;
-  align-self: start;
-  min-width: 0;
-  transform: translateZ(0);
-  will-change: transform;
+/* Truly fixed viewport-anchored TOC aside (eliminates position:sticky subpixel scroll jitter on Windows DPI) */
+.article-aside-spacer { min-width: 0; }
+.article-aside-fixed {
+  position: fixed;
+  top: 62px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  pointer-events: none;
 }
-.article-aside .widget { margin-bottom: 0; }
+.article-aside-frame {
+  pointer-events: none;
+}
+.article-aside-panel {
+  margin-left: auto;
+  width: 244px;
+  pointer-events: auto;
+}
+.article-aside-panel .widget { margin-bottom: 0; }
 
 .toc-list {
   list-style: none;
   margin: 0;
   padding: 0 6px 0 0;
   font-size: 0.825rem;
-  max-height: calc(100vh - 132px);
-  max-height: calc(100dvh - 132px);
+  max-height: calc(100vh - 136px);
+  max-height: calc(100dvh - 136px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -951,13 +960,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   scroll-margin-top: 64px;
 }
 .markdown-body h1 { font-size: 1.5rem; }
-.markdown-body h2 {
-  font-size: 1.34rem;
-  padding-bottom: 0.35em;
-  border-bottom: 1px solid var(--border);
-}
+.markdown-body h2 { font-size: 1.34rem; }
 .markdown-body h3 { font-size: 1.12rem; }
 .markdown-body h4 { font-size: 1rem; color: var(--muted); }
+.markdown-body hr + h1,
+.markdown-body hr + h2,
+.markdown-body hr + h3 { margin-top: 1.2em; }
 .markdown-body p { margin: 1.02em 0; }
 .markdown-body a {
   color: var(--accent);
@@ -1703,6 +1711,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: minmax(0, 940px) 264px;
     gap: 80px;
   }
+  .article-aside-panel { width: 264px; }
   .article-single { max-width: 900px; }
 }
 
@@ -1716,6 +1725,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: minmax(0, 960px) 276px;
     gap: 96px;
   }
+  .article-aside-panel { width: 276px; }
 }
 
 /* Compact desktop / tablet landscape */
@@ -1728,6 +1738,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: minmax(0, 1fr) 208px;
     gap: 32px;
   }
+  .article-aside-panel { width: 208px; }
 }
 
 /* Tablet portrait & mobile */
@@ -1740,13 +1751,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .mobile-write-btn, .mobile-pill-btn { display: inline-flex; }
   .nav-switch { display: inline-block; }
 
-  #body { padding: 20px 0 44px; }
+  #body { padding: 12px 0 44px; }
 
   .index-layout, .article-layout {
     grid-template-columns: 1fr;
     gap: 0;
   }
-  #secondary, .article-aside { display: none; }
+  #secondary, .article-aside-spacer, .article-aside-fixed { display: none; }
   .mobile-controls { display: block; }
   .mobile-toc { display: block; }
 

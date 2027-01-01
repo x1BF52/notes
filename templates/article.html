@@ -42,16 +42,24 @@
   </article>
 
   {{if .HasTOC}}
-  <aside class="article-aside" aria-label="本文目录">
-    <section class="widget">
-      <h3 class="widget-title">本文目录</h3>
-      <ul class="toc-list" id="desktop-toc">
-        {{range .TOC}}
-          <li class="toc-l{{.Level}}"><a href="#{{.ID}}" data-toc-id="{{.ID}}">{{.Text}}</a></li>
-        {{end}}
-      </ul>
-    </section>
-  </aside>
+  <div class="article-aside-spacer" aria-hidden="true"></div>
   {{end}}
 </div>
+
+{{if .HasTOC}}
+<aside class="article-aside-fixed" aria-label="本文目录">
+  <div class="container container-article article-aside-frame">
+    <div class="article-aside-panel">
+      <section class="widget">
+        <h3 class="widget-title">本文目录</h3>
+        <ul class="toc-list" id="desktop-toc">
+          {{range .TOC}}
+            <li class="toc-l{{.Level}}"><a href="#{{.ID}}" data-toc-id="{{.ID}}">{{.Text}}</a></li>
+          {{end}}
+        </ul>
+      </section>
+    </div>
+  </div>
+</aside>
+{{end}}
 {{end}}
