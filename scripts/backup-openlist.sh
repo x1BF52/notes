@@ -100,7 +100,7 @@ fi
 
 PUT_CODE="$(curl -q -sS --connect-timeout 15 --max-time 300 ${CURL_TLS_ARGS[@]+"${CURL_TLS_ARGS[@]}"} -o /dev/null -w '%{http_code}' -T "$LATEST_FILE" \
   -K <(printf '%s\n' "$CURL_USER_LINE") \
-  "${WEBDAV_URL}/${LATEST_NAME}")"
+  "${WEBDAV_URL}/${LATEST_NAME}" || true)"
 
 if [[ "$PUT_CODE" != "200" && "$PUT_CODE" != "201" && "$PUT_CODE" != "204" ]]; then
   echo "error: WebDAV PUT failed with HTTP ${PUT_CODE} for ${LATEST_NAME}" >&2

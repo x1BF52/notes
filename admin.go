@@ -801,7 +801,7 @@ func (s *Server) handleAdminBackupCreate(e *core.RequestEvent) error {
 	var suf [2]byte
 	_, _ = rand.Read(suf[:])
 	name := fmt.Sprintf("notes_manual_%s_%s.zip", time.Now().Format("20060102_150405"), hex.EncodeToString(suf[:]))
-	ctx, cancel := context.WithTimeout(e.Request.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := e.App.CreateBackup(ctx, name); err != nil {
 		if e.App.Store().Has(core.StoreKeyActiveBackup) {
@@ -809,7 +809,36 @@ func (s *Server) handleAdminBackupCreate(e *core.RequestEvent) error {
 		}
 		return e.Redirect(http.StatusSeeOther, "/admin?tab=backups&err=backup_failed")
 	}
+	pruneManualBackups(e.App)
 	return e.Redirect(http.StatusSeeOther, "/admin?tab=backups&msg=backup_created")
+}
+
+func pruneManualBackups(app core.App) {
+	keep := app.Settings().Backups.CronMaxKeep
+	if keep < 1 {
+		keep = 5
+	}
+	items, err := listBackups(app)
+	if err != nil {
+		return
+	}
+	var manuals []backupItem
+	for _, it := range items {
+		if strings.HasPrefix(it.Name, "notes_manual_") && strings.HasSuffix(it.Name, ".zip") {
+			manuals = append(manuals, it)
+		}
+	}
+	if len(manuals) <= keep {
+		return
+	}
+	fsys, err := app.NewBackupsFilesystem()
+	if err != nil {
+		return
+	}
+	defer fsys.Close()
+	for _, old := range manuals[keep:] {
+		_ = fsys.Delete(old.Name)
+	}
 }
 
 func (s *Server) handleAdminBackupDownload(e *core.RequestEvent) error {

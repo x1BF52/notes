@@ -9,6 +9,7 @@ User=notes
 Group=notes
 WorkingDirectory=/opt/notes
 EnvironmentFile=/opt/notes/env
+Environment=TZ=Asia/Shanghai
 Environment=GOMEMLIMIT=48MiB
 Environment=GOMAXPROCS=1
 ExecStart=/opt/notes/notes --dir /opt/notes/pb_data serve --http=127.0.0.1:8090

@@ -1,4 +1,17 @@
 (() => {
+  // 0. Clear pending editor submit draft once redirected to article page or ?saved=1
+  const DRAFT_LAST_KEY = "notes-last-submit-draft-key";
+  try {
+    const isSavedLanding =
+      window.location.pathname.startsWith("/p/") ||
+      new URLSearchParams(window.location.search).get("saved") === "1";
+    if (isSavedLanding) {
+      const lastKey = sessionStorage.getItem(DRAFT_LAST_KEY);
+      if (lastKey) sessionStorage.removeItem(lastKey);
+      sessionStorage.removeItem(DRAFT_LAST_KEY);
+    }
+  } catch (_) {}
+
   // 1. Theme switcher: auto (system) -> light -> dark
   const root = document.documentElement;
   const toggleBtn = document.getElementById("theme-toggle");
@@ -505,13 +518,19 @@
 
   // Clear pending submit backup once the server confirms a save (?saved=1)
   if (new URLSearchParams(window.location.search).get("saved") === "1") {
-    try { sessionStorage.removeItem(draftKey); } catch (_) {}
+    try {
+      sessionStorage.removeItem(draftKey);
+      const lastKey = sessionStorage.getItem(DRAFT_LAST_KEY);
+      if (lastKey) sessionStorage.removeItem(lastKey);
+      sessionStorage.removeItem(DRAFT_LAST_KEY);
+    } catch (_) {}
   } else if (draftBar && draftRestoreBtn && draftDiscardBtn) {
     try {
       const rawDraft = sessionStorage.getItem(draftKey);
       if (rawDraft) {
         const savedDraft = JSON.parse(rawDraft);
-        const differs = savedDraft && (
+        const freshEnough = !savedDraft || !savedDraft.ts || (Date.now() - savedDraft.ts) < 24 * 60 * 60 * 1000;
+        const differs = freshEnough && savedDraft && (
           (typeof savedDraft.content === "string" && savedDraft.content !== textarea.value) ||
           (titleInput && typeof savedDraft.title === "string" && savedDraft.title !== titleInput.value)
         );
@@ -561,6 +580,7 @@
         content: textarea.value,
         ts: Date.now()
       }));
+      sessionStorage.setItem(DRAFT_LAST_KEY, draftKey);
     } catch (_) {}
     dirty = false;
     if (saveStatus) {
@@ -580,10 +600,16 @@
     if (e.isComposing) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (saveStayBtn) {
-        form.requestSubmit(saveStayBtn);
+      if (typeof form.requestSubmit === "function") {
+        if (saveStayBtn) {
+          form.requestSubmit(saveStayBtn);
+        } else {
+          form.requestSubmit();
+        }
+      } else if (saveStayBtn) {
+        saveStayBtn.click();
       } else {
-        form.requestSubmit();
+        form.submit();
       }
     }
   });
@@ -736,7 +762,8 @@
     textarea.addEventListener("paste", (e) => {
       const items = e.clipboardData && e.clipboardData.items;
       if (!items) return;
-      for (const it of items) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
         if (it.kind === "file" && it.type && it.type.startsWith("image/")) {
           const f = it.getAsFile();
           if (f) {

@@ -130,9 +130,17 @@ func runCreateOwner(app *pocketbase.PocketBase, args []string, passwordStdin boo
 		return err
 	}
 
-	existing, err := app.FindRecordsByFilter(usersCollectionName, "id != ''", "+created", 10, 0)
-	if err != nil {
-		return err
+	var existing []*core.Record
+	const pageSize = 100
+	for offset := 0; ; offset += pageSize {
+		batch, err := app.FindRecordsByFilter(usersCollectionName, "id != ''", "+created", pageSize, offset)
+		if err != nil {
+			return err
+		}
+		existing = append(existing, batch...)
+		if len(batch) < pageSize {
+			break
+		}
 	}
 
 	var owner *core.Record

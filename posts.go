@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -634,15 +635,22 @@ func batchUpdatePosts(app core.App, slugs []string, action string) (int, error) 
 // exportPostsZip streams all posts row-by-row directly into w as a ZIP archive
 // of Markdown files with JSON-safe YAML frontmatter, keeping peak memory constant.
 func exportPostsZip(app core.App, w io.Writer) error {
+	return exportPostsZipContext(context.Background(), app, w, nil)
+}
+
+func exportPostsZipContext(ctx context.Context, app core.App, w io.Writer, onReady func()) error {
 	rows, err := app.DB().NewQuery(`
 		SELECT slug, title, summary, content, tags, visibility, pinned, created, updated
 		FROM posts
 		ORDER BY created ASC
-	`).Rows()
+	`).WithContext(ctx).Rows()
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	if onReady != nil {
+		onReady()
+	}
 
 	zw := zip.NewWriter(w)
 	usedNames := make(map[string]bool)

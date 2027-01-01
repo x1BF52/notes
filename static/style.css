@@ -26,7 +26,7 @@
   --code-bg: #eeeeee;
   --code-head: #e5e5e5;
   --code-fg: #262626;
-  --code-meta: #6e6e6e;
+  --code-meta: #5c5c5c;
   --code-bd: #dcdcdc;
   --code-btn-bg: rgba(246, 246, 246, 0.8);
   --code-btn-fg: #4d4d4d;
@@ -77,7 +77,7 @@
     --code-bg: #252525;
     --code-head: #2c2c2c;
     --code-fg: #c9c9c9;
-    --code-meta: #8a8a8a;
+    --code-meta: #9c9c9c;
     --code-bd: rgba(255, 255, 255, 0.11);
     --code-btn-bg: #323232;
     --code-btn-fg: #b0b0b0;
@@ -126,7 +126,7 @@
   --code-bg: #252525;
   --code-head: #2c2c2c;
   --code-fg: #c9c9c9;
-  --code-meta: #8a8a8a;
+  --code-meta: #9c9c9c;
   --code-bd: rgba(255, 255, 255, 0.11);
   --code-btn-bg: #323232;
   --code-btn-fg: #b0b0b0;
@@ -652,7 +652,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   background: transparent;
   color: var(--title);
   padding: 6px 2px;
-  font-size: 15px;
+  font-size: 16px;
   font-family: inherit;
   outline: none;
 }
@@ -1214,6 +1214,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   flex-wrap: wrap;
   gap: 10px;
 }
+.draft-bar[hidden] { display: none; }
 .draft-bar-ops { display: inline-flex; align-items: center; gap: 8px; }
 
 .editor-title-field { margin-bottom: 14px; }
@@ -1540,7 +1541,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   position: absolute;
   right: 0;
   top: calc(100% + 4px);
-  z-index: 40;
+  z-index: 48;
   min-width: 146px;
   padding: 5px;
   border: 1px solid var(--border-strong);

@@ -234,7 +234,7 @@ func (s *Server) deleteNodeImage(ctx context.Context, imageID string) error {
 }
 
 var defaultImageHTTPClient = &http.Client{
-	Timeout: 35 * time.Second,
+	Timeout: 60 * time.Second,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
@@ -249,6 +249,7 @@ func (s *Server) uploadClient() *http.Client {
 
 func (s *Server) forwardToNodeImage(ctx *core.RequestEvent, src io.Reader, filename, contentType string) (string, string, error) {
 	pr, pw := io.Pipe()
+	defer pr.Close()
 	mw := multipart.NewWriter(pw)
 
 	go func() {
@@ -273,7 +274,6 @@ func (s *Server) forwardToNodeImage(ctx *core.RequestEvent, src io.Reader, filen
 
 	req, err := http.NewRequestWithContext(ctx.Request.Context(), http.MethodPost, s.uploadEndpoint(), pr)
 	if err != nil {
-		_ = pr.Close()
 		return "", "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
@@ -282,7 +282,6 @@ func (s *Server) forwardToNodeImage(ctx *core.RequestEvent, src io.Reader, filen
 
 	resp, err := s.uploadClient().Do(req)
 	if err != nil {
-		_ = pr.Close()
 		return "", "", fmt.Errorf("上游图床请求失败: %w", err)
 	}
 	defer resp.Body.Close()

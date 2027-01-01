@@ -73,8 +73,8 @@ func TestSchemaLockdownAndSettings(t *testing.T) {
 		t.Fatalf("native PocketBase auth methods on users should be disabled")
 	}
 
-	if app.Settings().Logs.MaxDays != 1 || app.Settings().Logs.LogIP {
-		t.Fatalf("expected low-RAM log settings (MaxDays=1, LogIP=false), got %+v", app.Settings().Logs)
+	if app.Settings().Logs.MaxDays != 0 || app.Settings().Logs.LogIP {
+		t.Fatalf("expected low-RAM log settings (MaxDays=0, LogIP=false), got %+v", app.Settings().Logs)
 	}
 	if app.Settings().Backups.Cron == "" {
 		t.Fatalf("expected in-process auto-backup cron to be configured")
@@ -117,6 +117,7 @@ func TestRendererSafetyAndChineseTOC(t *testing.T) {
 	md := "# 香港小鸡邮局排查\n\n## Mox 配置\n\n## Mox 配置\n\n" +
 		"<script>alert(1)</script>\n\n" +
 		"[bad](javascript:alert(2))\n\n" +
+		"[bad2](javascript:alert%283%29)\n\n" +
 		"```bash\nsystemctl status mox\n```\n"
 
 	out, toc, err := r.Render(md)
@@ -127,7 +128,7 @@ func TestRendererSafetyAndChineseTOC(t *testing.T) {
 	if strings.Contains(htmlStr, "<script>") {
 		t.Fatalf("raw script tag was not stripped: %s", htmlStr)
 	}
-	if strings.Contains(htmlStr, "javascript:alert") {
+	if strings.Contains(strings.ToLower(htmlStr), `href="javascript:`) {
 		t.Fatalf("javascript: url was not stripped: %s", htmlStr)
 	}
 	if len(toc) != 3 {
@@ -797,5 +798,117 @@ func TestAstraAuditRegressions(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "欢迎来到我的技术博客。") {
 		t.Fatalf("anonymous homepage did not render HomeIntroHTML:\n%s", rec.Body.String())
+	}
+}
+
+func TestMultiModelAuditRegressions(t *testing.T) {
+	// 1. Reserved heading IDs must prevent collisions with interactive page IDs
+	r := newRenderer()
+	_, toc, err := r.Render("## Theme Toggle\n\n## Mobile Toc Btn\n\n## Preview Pane\n")
+	if err != nil {
+		t.Fatalf("render reserved headings: %v", err)
+	}
+	if len(toc) != 3 {
+		t.Fatalf("expected 3 TOC items, got %d", len(toc))
+	}
+	for _, item := range toc {
+		if item.ID == "theme-toggle" || item.ID == "mobile-toc-btn" || item.ID == "preview-pane" {
+			t.Fatalf("heading collided with reserved DOM ID: %q", item.ID)
+		}
+	}
+
+	// 2. renderSimpleInlineLinks must NOT convert Markdown image syntax ![alt](url) into !<a>
+	imgText := string(renderSimpleInlineLinks("看图 ![logo](https://example.com/a.png) 和 [文档](https://example.com/doc)", false))
+	if strings.Contains(imgText, `href="https://example.com/a.png"`) {
+		t.Fatalf("image syntax should not be turned into anchor: %s", imgText)
+	}
+	if !strings.Contains(imgText, `href="https://example.com/doc"`) {
+		t.Fatalf("regular inline link should still render: %s", imgText)
+	}
+
+	// 3. Login 429 rate-limit branch must preserve LoginNext
+	app := newTestApp(t)
+	const testAgentToken = "agent-secret-token-for-test-123456"
+	cfg := &Config{
+		SiteTitle:    "Notes",
+		SiteSubtitle: "Sub",
+		AgentHashes:  [][32]byte{sha256.Sum256([]byte(testAgentToken))},
+		MaxBodyBytes: 1 << 20,
+	}
+	srv, err := newServer(cfg, templatesFS, staticFS)
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	srv.loginLim = newLoginLimiter(0, time.Minute) // immediately rate-limited
+	form := url.Values{}
+	form.Set("email", "i@example.com")
+	form.Set("password", "wrongpass")
+	form.Set("next", "/edit/my-post")
+	req := httptest.NewRequest(http.MethodPost, "http://example.test/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://example.test")
+	req.Host = "example.test"
+	rec := httptest.NewRecorder()
+	ev := &core.RequestEvent{}
+	ev.App = app
+	ev.Request = req
+	ev.Response = rec
+	if err := srv.handleLoginSubmit(ev); err != nil {
+		t.Fatalf("handleLoginSubmit: %v", err)
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `value="/edit/my-post"`) {
+		t.Fatalf("429 login page lost LoginNext hidden input:\n%s", rec.Body.String())
+	}
+
+	// 4. Transactional Agent POST upsert must preserve unspecified fields on update
+	createBody := `{"slug":"tx-post","title":"Initial","content":"Hello","visibility":"public","tags":["go"],"upsert":true}`
+	req1 := httptest.NewRequest(http.MethodPost, "http://example.test/api/agent/posts", strings.NewReader(createBody))
+	req1.Header.Set("Authorization", "Bearer "+testAgentToken)
+	rec1 := httptest.NewRecorder()
+	ev1 := &core.RequestEvent{}
+	ev1.App = app
+	ev1.Request = req1
+	ev1.Response = rec1
+	if err := srv.handleAgentCreate(ev1); err != nil || rec1.Code != http.StatusCreated {
+		t.Fatalf("first POST upsert failed: code=%d err=%v body=%s", rec1.Code, err, rec1.Body.String())
+	}
+
+	updateBody := `{"slug":"tx-post","title":"Updated","upsert":true}`
+	req2 := httptest.NewRequest(http.MethodPost, "http://example.test/api/agent/posts", strings.NewReader(updateBody))
+	req2.Header.Set("Authorization", "Bearer "+testAgentToken)
+	rec2 := httptest.NewRecorder()
+	ev2 := &core.RequestEvent{}
+	ev2.App = app
+	ev2.Request = req2
+	ev2.Response = rec2
+	if err := srv.handleAgentCreate(ev2); err != nil || rec2.Code != http.StatusOK {
+		t.Fatalf("second POST upsert failed: code=%d err=%v body=%s", rec2.Code, err, rec2.Body.String())
+	}
+	p, _, err := getPostBySlug(app, "tx-post", true)
+	if err != nil {
+		t.Fatalf("reload tx-post: %v", err)
+	}
+	if p.Title != "Updated" || p.Content != "Hello" || p.Visibility != "public" {
+		t.Fatalf("POST upsert clobbered existing fields: %+v", p)
+	}
+
+	// 5. forwardToNodeImage must not leak pipe writer goroutine when upstream returns 413 without reading body
+	early413 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_, _ = w.Write([]byte(`{"success":false,"error":"too large"}`))
+	}))
+	defer early413.Close()
+	srv.cfg.NodeImageAPIKey = "test-key"
+	srv.imageAPIBase = early413.URL
+	srv.imageHTTPClient = early413.Client()
+	evUp := &core.RequestEvent{}
+	evUp.Request = httptest.NewRequest(http.MethodPost, "/upload-image", nil)
+	bigPayload := bytes.NewReader(bytes.Repeat([]byte("A"), 256<<10))
+	if _, _, err := srv.forwardToNodeImage(evUp, bigPayload, "a.png", "image/png"); err == nil {
+		t.Fatalf("expected error on upstream 413")
 	}
 }

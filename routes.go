@@ -91,6 +91,17 @@ func (s *Server) registerRoutes(se *core.ServeEvent) {
 	r := se.Router
 	skipLog := apis.SkipSuccessActivityLog()
 
+	// Application-level lockdown: block PocketBase built-in Admin UI (/_/*) and native /api/*
+	// endpoints except our explicit /api/agent/* API so security does not rely solely on external WAF.
+	r.BindFunc(func(e *core.RequestEvent) error {
+		p := e.Request.URL.Path
+		if p == "/_" || strings.HasPrefix(p, "/_/") ||
+			p == "/api" || (strings.HasPrefix(p, "/api/") && !strings.HasPrefix(p, "/api/agent/")) {
+			return s.textResp(e, http.StatusNotFound, "404 page not found", true)
+		}
+		return e.Next()
+	})
+
 	// Embedded static assets (CSS + tiny vanilla JS)
 	r.GET("/static/{path...}", apis.Static(s.staticFS, false)).Bind(skipLog)
 	r.GET("/robots.txt", s.handleRobots).Bind(skipLog)
@@ -484,12 +495,6 @@ func (s *Server) handleLoginSubmit(e *core.RequestEvent) error {
 		return s.textResp(e, http.StatusForbidden, "forbidden origin", true)
 	}
 	siteTitle, _ := s.siteMeta()
-	if !s.loginLim.allow(e.RealIP()) {
-		base, _, _ := s.baseData(e, "登录 · "+siteTitle)
-		base.ActiveNav = "login"
-		base.Error = "尝试次数过多，请稍后再试"
-		return s.renderPage(e, http.StatusTooManyRequests, "login.html", base, true)
-	}
 	if code, err := parseLimitedForm(e, 16<<10); err != nil {
 		return s.textResp(e, code, err.Error(), true)
 	}
@@ -497,6 +502,17 @@ func (s *Server) handleLoginSubmit(e *core.RequestEvent) error {
 	email := strings.TrimSpace(e.Request.PostForm.Get("email"))
 	password := e.Request.PostForm.Get("password")
 	next := safeLoginNext(e.Request.PostForm.Get("next"))
+	if next == "" {
+		next = safeLoginNext(e.Request.URL.Query().Get("next"))
+	}
+
+	if !s.loginLim.allow(e.RealIP()) {
+		base, _, _ := s.baseData(e, "登录 · "+siteTitle)
+		base.ActiveNav = "login"
+		base.LoginNext = next
+		base.Error = "尝试次数过多，请稍后再试"
+		return s.renderPage(e, http.StatusTooManyRequests, "login.html", base, true)
+	}
 
 	base, _, _ := s.baseData(e, "登录 · "+siteTitle)
 	base.ActiveNav = "login"
@@ -896,12 +912,19 @@ func (s *Server) handleExportZip(e *core.RequestEvent) error {
 	default:
 		return s.textResp(e, http.StatusTooManyRequests, "another export is already in progress", true)
 	}
-	setSecurityHeaders(e.Response, true)
 	filename := fmt.Sprintf("notes-export-%s.zip", time.Now().Format("20060102-150405"))
-	e.Response.Header().Set("Content-Type", "application/zip")
-	e.Response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-	e.Response.WriteHeader(http.StatusOK)
-	return exportPostsZip(e.App, e.Response)
+	headersSent := false
+	err := exportPostsZipContext(e.Request.Context(), e.App, e.Response, func() {
+		setSecurityHeaders(e.Response, true)
+		e.Response.Header().Set("Content-Type", "application/zip")
+		e.Response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+		e.Response.WriteHeader(http.StatusOK)
+		headersSent = true
+	})
+	if err != nil && !headersSent {
+		return s.textResp(e, http.StatusInternalServerError, "export failed", true)
+	}
+	return err
 }
 
 // --- AI / CLI REST API ---
@@ -1039,18 +1062,31 @@ func (s *Server) handleAgentCreate(e *core.RequestEvent) error {
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 	}
 
-	var existingRec *core.Record
-	var existingPost *Post
-	if req.Upsert && strings.TrimSpace(req.Slug) != "" {
-		clean := sanitizeSlugPart(req.Slug)
-		if p, rec, err := getPostBySlug(e.App, clean, true); err == nil {
-			existingRec = rec
+	var (
+		post    *Post
+		existed bool
+	)
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		var existingRec *core.Record
+		var existingPost *Post
+		if req.Upsert && strings.TrimSpace(req.Slug) != "" {
+			clean := sanitizeSlugPart(req.Slug)
+			p, rec, err := getPostBySlug(txApp, clean, true)
+			if err != nil && !errors.Is(err, errNotFound) {
+				return err
+			}
 			existingPost = p
+			existingRec = rec
 		}
-	}
-
-	in := mergeUpsertInput(req.Slug, existingPost, req)
-	post, err := savePost(e.App, existingRec, in)
+		existed = existingRec != nil
+		in := mergeUpsertInput(req.Slug, existingPost, req)
+		p, err := savePost(txApp, existingRec, in)
+		if err != nil {
+			return err
+		}
+		post = p
+		return nil
+	})
 	if err != nil {
 		code := http.StatusBadRequest
 		if errors.Is(err, errSlugConflict) {
@@ -1059,7 +1095,7 @@ func (s *Server) handleAgentCreate(e *core.RequestEvent) error {
 		return e.JSON(code, map[string]string{"error": err.Error()})
 	}
 	status := http.StatusCreated
-	if existingRec != nil {
+	if existed {
 		status = http.StatusOK
 	}
 	return e.JSON(status, post)

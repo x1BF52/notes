@@ -52,7 +52,15 @@ type unicodeIDs struct {
 func newUnicodeIDs() *unicodeIDs {
 	reserved := []string{
 		"header", "body", "footer", "main", "secondary", "logo", "nav",
-		"mobile-toc", "desktop-toc", "mobile-drawer", "post-form", "content",
+		"nav-switch", "theme-toggle", "mobile-drawer", "mobile-toc", "mobile-toc-btn", "desktop-toc",
+		"search-input", "post-form", "content", "title", "slug", "tags", "summary",
+		"tab-edit", "tab-preview", "preview-pane", "csrf-token", "save-status",
+		"btn-save-stay", "btn-upload-image", "btn-force-overwrite", "copy-draft-btn",
+		"draft-restore-bar", "btn-draft-restore", "btn-draft-discard", "image-file-input",
+		"batch-form", "batch-action", "batch-clear", "select-all", "selected-count",
+		"admin-upload-btn", "admin-image-input", "admin-upload-status",
+		"email", "password", "current_password", "new_password", "confirm_password",
+		"site_title", "site_subtitle", "home_intro", "footer_text", "favicon_url", "page_size",
 	}
 	used := make(map[string]int, len(reserved))
 	for _, id := range reserved {
@@ -305,7 +313,11 @@ func highlightSnippetHTML(snippet, query string) template.HTML {
 
 	termRunes := make([][]rune, 0, len(terms))
 	for _, t := range terms {
-		tr := []rune(strings.ToLower(t))
+		raw := []rune(t)
+		tr := make([]rune, len(raw))
+		for i, r := range raw {
+			tr[i] = unicode.ToLower(r)
+		}
 		if len(tr) > 0 {
 			termRunes = append(termRunes, tr)
 		}
@@ -417,19 +429,23 @@ func renderSimpleInlineLinks(text string, allowNewlines bool) template.HTML {
 		}
 		label := s[m[2]:m[3]]
 		rawURL := s[m[4]:m[5]]
-		if safeURL, isExternal := isSafeInlineLinkURL(rawURL); safeURL != "" {
-			b.WriteString(`<a href="`)
-			b.WriteString(html.EscapeString(safeURL))
-			b.WriteByte('"')
-			if isExternal {
-				b.WriteString(` target="_blank" rel="noopener noreferrer"`)
+		isImageSyntax := m[0] > 0 && s[m[0]-1] == '!'
+		if !isImageSyntax {
+			if safeURL, isExternal := isSafeInlineLinkURL(rawURL); safeURL != "" {
+				b.WriteString(`<a href="`)
+				b.WriteString(html.EscapeString(safeURL))
+				b.WriteByte('"')
+				if isExternal {
+					b.WriteString(` target="_blank" rel="noopener noreferrer"`)
+				}
+				b.WriteByte('>')
+				b.WriteString(html.EscapeString(label))
+				b.WriteString(`</a>`)
+				pos = m[1]
+				continue
 			}
-			b.WriteByte('>')
-			b.WriteString(html.EscapeString(label))
-			b.WriteString(`</a>`)
-		} else {
-			b.WriteString(escapePlain(s[m[0]:m[1]]))
 		}
+		b.WriteString(escapePlain(s[m[0]:m[1]]))
 		pos = m[1]
 	}
 	if pos < len(s) {

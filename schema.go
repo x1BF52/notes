@@ -244,13 +244,14 @@ func ensureSiteConfigCollection(app core.App) error {
 	return nil
 }
 
-// ensureRuntimeSettings applies low-RAM VPS defaults once: short log retention (1 day,
-// no IP persistence to minimize auxiliary.db bloat) and in-process daily atomic auto-backups.
+// ensureRuntimeSettings applies low-RAM VPS defaults once: disable DB request log
+// persistence (prevents auxiliary.db bloat & unauthenticated log flooding) and configure
+// in-process daily atomic auto-backups.
 func ensureRuntimeSettings(app core.App) error {
 	settings := app.Settings()
 	changed := false
-	if settings.Logs.MaxDays != 1 {
-		settings.Logs.MaxDays = 1
+	if settings.Logs.MaxDays != 0 {
+		settings.Logs.MaxDays = 0
 		changed = true
 	}
 	if settings.Logs.LogIP {
